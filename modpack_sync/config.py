@@ -105,8 +105,9 @@ def _get_dirs(raw: dict[str, Any], key: str) -> list[Path] | None:
 
 def _read_toml(path: Path) -> dict[str, Any]:
     try:
-        with path.open("rb") as f:
-            return tomllib.load(f)
+        # utf-8-sig: Windows PowerShell 5.1 and Notepad may save with a byte-order mark,
+        # which TOML itself rejects.
+        return tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return {}
     except tomllib.TOMLDecodeError as e:
