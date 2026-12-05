@@ -64,7 +64,12 @@ first path component unless noted): `saves`, `logs`, `crash-reports`, `screensho
 `optionsof.txt`, `optionsshaders.txt`, `servers.dat`, `servers.dat_old`, `usercache.json`,
 `usernamecache.json`, `realms_persistence.json`, `command_history.txt`,
 `minecraftinstance.json`, `profile.json`, `.curseclient`, `instance.cfg`, `mmc-pack.json`,
-and anywhere: `*.log`, `.DS_Store`, `Thumbs.db`, `desktop.ini`. Single blob files over
+and anywhere: `*.log`, `.DS_Store`, `Thumbs.db`, `desktop.ini`. Also per-player/per-world
+data and mod caches (big, rebuildable, sometimes private — server addresses, account data):
+top-level `.bobby`, `essential`, `automodpack`, `pfm`, `modernfix`, `journeymap`, Xaero and
+VoxelMap map dirs, replay dirs, `server-resource-packs`; directories named `cache`, `.cache`,
+`caches`, `.connector` at any depth; and files `*.log.gz`, `*.bak`, `.sl_password` anywhere.
+`sources/common.py` is the authoritative list. Single blob files over
 100 MB that are not under `mods/` are skipped with a warning.
 
 ## Pack identity
