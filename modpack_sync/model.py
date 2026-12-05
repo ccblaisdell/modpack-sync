@@ -1,0 +1,154 @@
+"""Shared data types. Every other module builds on these; see DESIGN.md."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+FORMAT = 1
+LOADERS = ("vanilla", "forge", "neoforge", "fabric", "quilt")
+
+
+def slugify(name: str) -> str:
+    """Pack id from a display name: lowercase ascii, non [a-z0-9] runs -> '-'."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")[:64].strip("-")
+    return slug or "pack"
+
+
+def make_revision(host: str, now: datetime | None = None) -> str:
+    now = now or datetime.now(timezone.utc)
+    return now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + slugify(host)
+
+
+@dataclass(frozen=True)
+class Loader:
+    type: str  # one of LOADERS
+    version: str | None = None
+
+
+@dataclass
+class LocalFile:
+    """A file found in a source instance's game directory."""
+
+    path: str  # relative, '/' separated, e.g. "mods/sodium.jar"
+    abs_path: Path
+    sha1: str
+    size: int
+    url: str | None = None  # known download URL (e.g. from CurseForge metadata)
+
+
+@dataclass
+class KnownFile:
+    """Download info a launcher already recorded for a file (CurseForge App)."""
+
+    url: str
+    sha1: str | None = None
+
+
+@dataclass
+class SourceInstance:
+    """A Modrinth App / CurseForge App instance found cheaply, before hashing any files."""
+
+    name: str
+    launcher: str  # "modrinth" | "curseforge"
+    game_dir: Path
+    minecraft: str
+    loader: Loader
+    # file name (basename, e.g. "sodium.jar") -> known download info
+    known_files: dict[str, KnownFile] = field(default_factory=dict)
+
+    @property
+    def pack_id(self) -> str:
+        return slugify(self.name)
+
+
+@dataclass
+class LocalPack:
+    """A modpack as it exists in a Modrinth App / CurseForge App instance on this PC."""
+
+    pack_id: str
+    name: str
+    launcher: str  # "modrinth" | "curseforge"
+    game_dir: Path
+    minecraft: str
+    loader: Loader
+    files: list[LocalFile] = field(default_factory=list)
+
+
+@dataclass
+class FileEntry:
+    path: str
+    sha1: str
+    size: int
+    url: str | None = None  # None -> bytes live in blobs/
+
+    @property
+    def is_blob(self) -> bool:
+        return self.url is None
+
+
+def content_hash(minecraft: str, loader: Loader, files: list[FileEntry] | list[LocalFile]) -> str:
+    """Stable hash of what a pack contains (ignores URLs, names, revisions)."""
+    h = hashlib.sha256()
+    h.update(f"{minecraft}\n{loader.type}\n{loader.version or ''}\n".encode())
+    for f in sorted(files, key=lambda f: f.path):
+        h.update(f"{f.path}\0{f.sha1}\n".encode())
+    return h.hexdigest()
+
+
+@dataclass
+class PackDefinition:
+    pack_id: str
+    name: str
+    revision: str
+    origin_host: str
+    origin_launcher: str
+    minecraft: str
+    loader: Loader
+    files: list[FileEntry]
+    content_hash: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.content_hash:
+            self.content_hash = content_hash(self.minecraft, self.loader, self.files)
+
+    def to_json(self) -> dict:
+        return {
+            "format": FORMAT,
+            "pack_id": self.pack_id,
+            "name": self.name,
+            "revision": self.revision,
+            "origin": {"host": self.origin_host, "launcher": self.origin_launcher},
+            "minecraft": self.minecraft,
+            "loader": {"type": self.loader.type, "version": self.loader.version},
+            "content_hash": self.content_hash,
+            "files": [
+                {"path": f.path, "sha1": f.sha1, "size": f.size, "url": f.url}
+                for f in sorted(self.files, key=lambda f: f.path)
+            ],
+        }
+
+    @classmethod
+    def from_json(cls, d: dict) -> "PackDefinition":
+        if d.get("format") != FORMAT:
+            raise ValueError(f"unsupported definition format {d.get('format')!r}")
+        return cls(
+            pack_id=d["pack_id"],
+            name=d["name"],
+            revision=d["revision"],
+            origin_host=d["origin"]["host"],
+            origin_launcher=d["origin"]["launcher"],
+            minecraft=d["minecraft"],
+            loader=Loader(d["loader"]["type"], d["loader"].get("version")),
+            files=[FileEntry(f["path"], f["sha1"], f["size"], f.get("url")) for f in d["files"]],
+            content_hash=d["content_hash"],
+        )
+
+    def dumps(self) -> str:
+        return json.dumps(self.to_json(), indent=1, ensure_ascii=False)

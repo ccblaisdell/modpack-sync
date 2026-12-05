@@ -1,3 +1,95 @@
 # modpack-sync
 
-Automatically share Minecraft modpack definitions between home PCs.
+Modpack-sync shares Minecraft modpacks between the home PCs in your family. If someone builds a
+modpack in the Modrinth App or CurseForge App on one PC, it shows up in Prism Launcher on every
+other PC, ready to play, with the same name. A small background program on each PC watches for
+new and changed packs, and Syncthing keeps a shared folder in step between the machines. Nobody
+has to export or import anything. Saves (worlds) are never shared, and a pack is only updated
+when the game is closed.
+
+## Requirements
+
+* **Python 3.11 or newer** on every PC.
+  * **Windows 10/11:** download the installer from python.org. On the first screen, tick
+    **"Add python.exe to PATH"** before clicking Install.
+  * **macOS:** `brew install python` (if you use Homebrew), or the installer from python.org.
+  * **Bazzite:** Python is already installed.
+* **Syncthing** on every PC (see below).
+* **Prism Launcher** on every PC, where the packs will be played.
+* **Modrinth App** or **CurseForge App** on the PC where a pack is built.
+
+### Install Syncthing
+
+* **Windows:** install SyncTrayzor (it runs Syncthing with a tray icon), or the official
+  Syncthing from syncthing.net.
+* **macOS:** install the Syncthing macOS app from syncthing.net or the Mac App Store.
+* **Bazzite:** `flatpak install flathub com.github.zocker_160.SyncThingy`, or
+  `brew install syncthing` if you use Homebrew.
+
+Then create one shared folder on every PC:
+
+1. Make a folder called **ModpackSync** in your home folder (`~/ModpackSync`).
+2. In Syncthing, add that folder and share it with every other PC.
+3. Set the sharing to **Send & Receive** on every PC.
+
+### Install Prism Launcher
+
+Get it from prismlauncher.org, or on Bazzite from Flathub (`org.prismlauncher.PrismLauncher`).
+
+## Setting up a PC
+
+Open a terminal (Terminal on Mac, PowerShell on Windows, a terminal on Bazzite) and run these
+commands. On Windows, use `python` in place of `python3`.
+
+Run them **signed in as the person who plays on that PC**. Each user account has its own
+launchers, and the program runs inside the account that installed it. A Windows PC with a
+separate kids' account needs this done in that account, not the admin account.
+
+```sh
+git clone https://github.com/ccblaisdell/modpack-sync
+cd modpack-sync
+python3 -m modpack_sync init-config     # writes a settings file you can edit
+python3 -m modpack_sync status          # shows what it found on this PC
+python3 -m modpack_sync install-service # starts it automatically at login
+```
+
+`status` should show the Modrinth or CurseForge folder (if this PC has one), the Prism folder,
+and any packs that have arrived through Syncthing. If a launcher is missing, install it and run
+`status` again.
+
+To check it works straight away without installing the auto-start, run
+`python3 -m modpack_sync once`. To remove the auto-start later, run
+`python3 -m modpack_sync uninstall-service`.
+
+## How it behaves
+
+* A pack appears in Prism under the same name it has in the launcher where it was built.
+* Packs built on this PC are not also added to Prism on this PC, since they are already in the
+  launcher they were built in. Set `install_own_packs = true` in the settings file to change that.
+* Updates are applied when the game is closed. If the game is open, the update waits for the
+  next check.
+* Deleting a pack does not delete it on other PCs.
+* Worlds, screenshots, options and anything else you added by hand in a pack are never touched.
+
+## Troubleshooting
+
+The log file records each check and anything that went wrong. Look there first.
+
+* **macOS:** `~/Library/Application Support/modpack-sync/modpack-sync.log`
+* **Windows:** `%LOCALAPPDATA%\modpack-sync\modpack-sync.log` (paste that into the File Explorer
+  address bar)
+* **Bazzite:** `~/.local/share/modpack-sync/modpack-sync.log`
+
+Common problems:
+
+* **A pack doesn't appear:** check that Syncthing shows the ModpackSync folder as "Up to date" on
+  every PC, and that the pack was built on another PC. Then run `status`.
+* **A pack is missing a file or its download failed:** modpack-sync tries again on its next check.
+  Nothing is changed in Prism until all files have downloaded.
+* **Nothing happens at all:** run `python3 -m modpack_sync status`. If it says the sync folder is
+  missing, check Syncthing.
+
+## How it works
+
+The design, the shared folder layout and the publish/install rules are in
+[DESIGN.md](DESIGN.md). The module contracts are in [INTERFACES.md](INTERFACES.md).
