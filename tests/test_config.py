@@ -82,6 +82,12 @@ class LoadConfigTests(ConfigTestCase):
         self.assertEqual(cfg.curseforge_instances_dirs, [Path("/a/cf"), self.home / "cf2"])
         self.assertEqual(cfg.prism_dirs, [Path("/p/prism")])
 
+    def test_byte_order_mark_is_accepted(self) -> None:
+        # Windows PowerShell 5.1 / Notepad write UTF-8 with a BOM.
+        cfg = load_config(self.write("bom.toml", "﻿host = 'colby'\npoll_seconds = 30\n"))
+        self.assertEqual(cfg.host, "colby")
+        self.assertEqual(cfg.poll_seconds, 30)
+
     def test_empty_file_gives_defaults(self) -> None:
         cfg = load_config(self.write("empty.toml", ""))
         self.assertEqual(cfg.poll_seconds, 60)
