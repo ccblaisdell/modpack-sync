@@ -34,8 +34,29 @@ EXCLUDED_DIRS: frozenset[str] = frozenset(
         ".vscode",
         ".idea",
         "particular_cache",
+        # Per-player / per-world data and mod caches: big, rebuildable, sometimes private
+        # (server addresses, account data).
+        ".bobby",  # Bobby: cached chunks per server/world
+        "essential",  # Essential mod: account data, cosmetics, libraries
+        ".essential",
+        "automodpack",  # AutoModpack: client copies of server modpacks
+        "pfm",  # Pack-format caches
+        "modernfix",
+        "journeymap",  # per-world map data
+        "xaero",
+        "xaerominimap",
+        "xaeroworldmap",
+        "xaerowaypoints",
+        "voxelmap",
+        "replay_recordings",
+        ".replay_cache",
+        "server-resource-packs",
+        "distant_horizons_server_data",
     }
 )
+
+# Directory names (matched case-insensitively) skipped at any depth.
+EXCLUDED_DIRS_ANYWHERE: frozenset[str] = frozenset({"cache", ".cache", "caches", ".connector"})
 
 # Matched case-insensitively, top-level files of the game directory only.
 EXCLUDED_TOP_FILES: frozenset[str] = frozenset(
@@ -58,7 +79,17 @@ EXCLUDED_TOP_FILES: frozenset[str] = frozenset(
 )
 
 # Glob patterns matched case-insensitively against the file name, at any depth.
-EXCLUDED_ANYWHERE: frozenset[str] = frozenset({"*.log", ".ds_store", "thumbs.db", "desktop.ini"})
+EXCLUDED_ANYWHERE: frozenset[str] = frozenset(
+    {
+        "*.log",
+        "*.log.gz",
+        "*.bak",
+        ".ds_store",
+        "thumbs.db",
+        "desktop.ini",
+        ".sl_password",  # SimpleLogin stores a password here
+    }
+)
 
 
 def _excluded_anywhere(name_lower: str) -> bool:
@@ -80,6 +111,8 @@ def iter_game_files(game_dir: Path) -> Iterator[tuple[str, Path]]:
             if (here / name).is_symlink():
                 continue
             if not rel_parts and name.lower() in EXCLUDED_DIRS:
+                continue
+            if name.lower() in EXCLUDED_DIRS_ANYWHERE:
                 continue
             kept_dirs.append(name)
         dirnames[:] = kept_dirs  # prune in place so os.walk does not descend
