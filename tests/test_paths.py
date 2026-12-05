@@ -166,7 +166,15 @@ class PrismDirsTests(PathsTestCase):
         self.platform("linux")
         (p,) = [self.root / "prism"]
         p.mkdir()
-        self.assertEqual(paths.prism_dirs(self.cfg(prism_dirs=[p, self.root / "nope"])), [p])
+        missing = self.root / "new" / "PrismLauncher"
+        # Configured dirs are created when missing (fresh Prism install, never opened).
+        self.assertEqual(paths.prism_dirs(self.cfg(prism_dirs=[p, missing])), [p, missing])
+        self.assertTrue(missing.is_dir())
+
+    def test_autodetect_does_not_create(self) -> None:
+        self.platform("linux")
+        self.assertEqual(paths.prism_dirs(self.cfg()), [])
+        self.assertFalse((self.home / ".local/share/PrismLauncher").exists())
 
 
 class PrismInstancesDirTests(PathsTestCase):

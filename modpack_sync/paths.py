@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .config import Config
@@ -117,9 +120,20 @@ def curseforge_instances_dirs(cfg: Config) -> list[Path]:
 
 
 def prism_dirs(cfg: Config) -> list[Path]:
-    """Prism Launcher data dirs (configured or auto-detected) that exist."""
-    candidates = cfg.prism_dirs if cfg.prism_dirs is not None else _prism_candidates()
-    return _existing(candidates)
+    """Prism Launcher data dirs that exist (auto-detected), or as configured.
+
+    A configured prism_dir is created if missing, so packs are already waiting the
+    first time someone opens a freshly installed Prism. Auto-detected dirs are
+    only used if they exist.
+    """
+    if cfg.prism_dirs is not None:
+        for d in cfg.prism_dirs:
+            try:
+                d.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                logger.warning("cannot create Prism dir %s: %s", d, e)
+        return _existing(cfg.prism_dirs)
+    return _existing(_prism_candidates())
 
 
 def prism_instances_dir(prism_dir: Path) -> Path:
