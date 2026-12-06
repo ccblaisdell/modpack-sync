@@ -80,6 +80,13 @@ Step "syncthing device: $deviceId"
 
 # --- modpack-sync app + config ----------------------------------------------
 $app = Join-Path $local "modpack-sync-app"
+# A running modpack-sync keeps the app folder in use; stop it before replacing the code.
+Stop-ScheduledTask -TaskName "modpack-sync ($User)" -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process -Filter "Name='pythonw.exe' OR Name='python.exe'" |
+  Where-Object { $_.CommandLine -like "*modpack_sync*" -or $_.CommandLine -like "*$app*" } |
+  Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User -eq $User } |
+  Invoke-CimMethod -MethodName Terminate | Out-Null
+Start-Sleep -Seconds 2
 Step "downloading modpack-sync (main)"
 $zip = "$env:TEMP\msync.zip"
 Fetch "https://codeload.github.com/ccblaisdell/modpack-sync/zip/refs/heads/main" $zip
