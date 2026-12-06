@@ -92,7 +92,9 @@ Remove-Item -Recurse -Force $zip, $tmp
 icacls $app /reset /T /Q | Out-Null
 
 $dataDir = Join-Path $local "modpack-sync"
-New-Item -ItemType Directory -Force $dataDir, (Join-Path $profileDir "ModpackSync") | Out-Null
+# .stfolder is Syncthing's marker; without it Syncthing refuses to sync the folder
+# (a safety check against syncing an unmounted or deleted folder).
+New-Item -ItemType Directory -Force $dataDir, (Join-Path $profileDir "ModpackSync\.stfolder") | Out-Null
 $cfg = Join-Path $dataDir "config.toml"
 @"
 # modpack-sync settings for this PC. See README.md.
