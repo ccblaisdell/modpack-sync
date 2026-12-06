@@ -96,10 +96,8 @@ class LoadConfigTests(ConfigTestCase):
     def test_stub_and_disk_keys_default_and_parse(self) -> None:
         cfg = load_config(self.root / "nope.toml")
         self.assertEqual(cfg.install_max_age_days, 30)
-        self.assertEqual(cfg.min_free_gb, 15)
-        cfg = load_config(self.write("keys.toml", "install_max_age_days = 0\nmin_free_gb = 40\n"))
+        cfg = load_config(self.write("keys.toml", "install_max_age_days = 0\n"))
         self.assertEqual(cfg.install_max_age_days, 0)  # 0 = no age limit
-        self.assertEqual(cfg.min_free_gb, 40)
 
     def test_negative_or_non_whole_stub_and_disk_keys_raise(self) -> None:
         cases = {
@@ -107,9 +105,6 @@ class LoadConfigTests(ConfigTestCase):
             "age_float": "install_max_age_days = 2.5\n",
             "age_string": 'install_max_age_days = "30"\n',
             "age_bool": "install_max_age_days = true\n",
-            "gb_negative": "min_free_gb = -5\n",
-            "gb_float": "min_free_gb = 1.5\n",
-            "gb_bool": "min_free_gb = false\n",
         }
         for name, text in cases.items():
             with self.subTest(name), self.assertRaises(ValueError):

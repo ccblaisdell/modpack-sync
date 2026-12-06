@@ -285,7 +285,6 @@ def fetch_pack(
     pack_id: str,
     *,
     fetcher: Fetcher | None = None,
-    disk_free: Callable[[Path], int] = lambda p: shutil.disk_usage(p).free,
 ) -> str:
     """Bring pack_id's Prism instance up to date with its newest definition.
 
@@ -309,25 +308,6 @@ def fetch_pack(
         raise FetchFailed(f"{pack_id}: its definition hasn't synced to this PC yet")
     if have == defn.revision:
         return f"{pack_id}: up to date ({have})"
-
-    # Only count what still has to be downloaded: files already in the instance with the
-    # same size are very likely unchanged (install verifies sha1s anyway).
-    game = prism.game_dir(inst)
-    needed = 0
-    for e in defn.files:
-        target = game / e.path
-        try:
-            if target.is_file() and target.stat().st_size == e.size:
-                continue
-        except OSError:
-            pass
-        needed += e.size
-    free = disk_free(instances_dir)
-    if free - needed < cfg.min_free_gb * 1024**3:
-        raise FetchFailed(
-            f"{pack_id}: not enough disk space ({free / 1024**3:.1f} GB free, pack needs "
-            f"{needed / 1024**3:.1f} GB, keeping {cfg.min_free_gb} GB free)"
-        )
 
     # The cache only stages this one install, so each fetch gets its own directory: two
     # packs launching at once can't delete each other's files, and nothing is kept after.

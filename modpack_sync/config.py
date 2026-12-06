@@ -38,10 +38,6 @@ _TEMPLATE = """\
 # Packs already in Prism keep getting updates. 0 = no age limit.
 # install_max_age_days = 30
 
-# Refuse to download a pack's files when Play is clicked if that would leave less than
-# this many GB free on the disk.
-# min_free_gb = 15
-
 # Launcher data dirs. Normally auto-detected; set these only to override.
 # A string or a list of strings is accepted. Dirs that do not exist are ignored.
 # modrinth_dir = "~/.local/share/ModrinthApp"
@@ -66,7 +62,6 @@ class Config:
     poll_seconds: int = DEFAULT_POLL_SECONDS
     install_own_packs: bool = False
     install_max_age_days: int = 30
-    min_free_gb: int = 15
     modrinth_dirs: list[Path] | None = None  # None = auto-detect
     curseforge_instances_dirs: list[Path] | None = None
     prism_dirs: list[Path] | None = None
@@ -154,7 +149,6 @@ def load_config(path: Path | None = None) -> Config:
         poll_seconds=_get_int(raw, "poll_seconds", DEFAULT_POLL_SECONDS),
         install_own_packs=_get_bool(raw, "install_own_packs", False),
         install_max_age_days=_get_nonneg_int(raw, "install_max_age_days", 30),
-        min_free_gb=_get_nonneg_int(raw, "min_free_gb", 15),
         modrinth_dirs=_get_dirs(raw, "modrinth_dir"),
         curseforge_instances_dirs=_get_dirs(raw, "curseforge_instances_dir"),
         prism_dirs=_get_dirs(raw, "prism_dir"),
