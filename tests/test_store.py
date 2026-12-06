@@ -151,6 +151,22 @@ class PublishAndLatestTests(StoreTestCase):
         self.write_rev("fresh-smooth", "20261201T000000Z-sam", json.dumps(d))
         self.assertIsNone(self.store.latest("fresh-smooth"))
 
+    def test_format_2_definition_is_skipped_by_latest(self):
+        # Format 2 used name-based pack ids; Store must not serve it.
+        old = definition().to_json()
+        old["format"] = 2
+        self.write_rev("fresh-smooth", "20261201T000000Z-sam", json.dumps(old))
+        self.assertIsNone(self.store.latest("fresh-smooth"))
+        self.assertEqual(self.store.latest_all(), {})
+
+    def test_format_2_is_skipped_but_an_older_readable_revision_is_not_hidden_by_it(self):
+        current = definition(revision="20261201T000000Z-sam").to_json()
+        old = definition(revision="20261202T000000Z-sam").to_json()
+        old["format"] = 2
+        self.write_rev("fresh-smooth", "20261201T000000Z-sam", json.dumps(current))
+        self.write_rev("fresh-smooth", "20261202T000000Z-sam", json.dumps(old))
+        self.assertEqual(self.store.latest("fresh-smooth").revision, "20261201T000000Z-sam")
+
 
 if __name__ == "__main__":
     unittest.main()

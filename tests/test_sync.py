@@ -94,7 +94,8 @@ def make_game_dir(root: Path, files: dict[str, bytes], mtime: float = OLD) -> Pa
     return game
 
 
-def make_instance(game: Path, name: str, launcher: str = "modrinth") -> SourceInstance:
+def make_instance(game: Path, name: str, launcher: str = "modrinth", key: str | None = None) -> SourceInstance:
+    """A local instance on PC "sam". Its launcher key defaults to the folder name."""
     return SourceInstance(
         name=name,
         launcher=launcher,
@@ -102,6 +103,8 @@ def make_instance(game: Path, name: str, launcher: str = "modrinth") -> SourceIn
         minecraft="1.21.1",
         loader=Loader("neoforge", "21.1.267"),
         known_files={},
+        instance_key=key if key is not None else game.name,
+        host="sam",
     )
 
 
@@ -169,7 +172,7 @@ class PublishTests(unittest.TestCase):
         first = self.publish([inst], now=T_NOW)
         second = self.publish([inst], now=T_NOW + 3600)
 
-        self.assertEqual(first, ["fresh-pack"])
+        self.assertEqual(first, [inst.pack_id])
         self.assertEqual(second, [])
         self.assertEqual(len(self.store.published), 1)
 
@@ -177,15 +180,15 @@ class PublishTests(unittest.TestCase):
         game = make_game_dir(self.root / "inst" / "fresh", {"config/a.json": b"{}"})
         inst = make_instance(game, "Fresh Pack")
         self.publish([inst], now=T_NOW)
-        first_defn = self.store.latest("fresh-pack")
+        first_defn = self.store.latest(inst.pack_id)
 
         (game / "config" / "a.json").write_bytes(b'{"changed": true}')
         os.utime(game / "config" / "a.json", (OLD, OLD))
         published = self.publish([inst], now=T_NOW + 3600)
 
-        self.assertEqual(published, ["fresh-pack"])
+        self.assertEqual(published, [inst.pack_id])
         self.assertEqual(len(self.store.published), 2)
-        latest = self.store.latest("fresh-pack")
+        latest = self.store.latest(inst.pack_id)
         self.assertNotEqual(latest.revision, first_defn.revision)
         self.assertNotEqual(latest.content_hash, first_defn.content_hash)
         self.assertEqual(latest.origin_host, "sam")
@@ -197,9 +200,10 @@ class PublishTests(unittest.TestCase):
             {"config/a.json": b'{"a": 1}', "mods/unknown.jar": b"jar with no public url"},
             mtime=OLD,
         )
-        self.publish([make_instance(game, "Mix Pack")], now=T_NOW)
+        inst = make_instance(game, "Mix Pack")
+        self.publish([inst], now=T_NOW)
 
-        defn = self.store.latest("mix-pack")
+        defn = self.store.latest(inst.pack_id)
         by_path = {f.path: f for f in defn.files}
         self.assertEqual(by_path["config/a.json"].inline_bytes(), b'{"a": 1}')
         self.assertNotIn("mods/unknown.jar", by_path)
@@ -234,28 +238,27 @@ class PublishTests(unittest.TestCase):
                 raise ResolveError("modrinth is down")
             return {}
 
-        published = self.publish(
-            [make_instance(bad_game, "AAA Pack"), make_instance(good_game, "ZZZ Pack")], lookup=lookup
-        )
+        good = make_instance(good_game, "ZZZ Pack")
+        published = self.publish([make_instance(bad_game, "AAA Pack"), good], lookup=lookup)
 
-        self.assertEqual(published, ["zzz-pack"])
-        self.assertEqual([d.pack_id for d in self.store.published], ["zzz-pack"])
+        self.assertEqual(published, [good.pack_id])
+        self.assertEqual([d.pack_id for d in self.store.published], [good.pack_id])
 
     def test_duplicate_pack_id_uses_newest_mtime(self) -> None:
         older = make_game_dir(self.root / "inst" / "old", {"config/a.json": b"old"}, mtime=OLD - 1000)
         newer = make_game_dir(self.root / "inst" / "new", {"config/a.json": b"new"}, mtime=OLD)
-        published = self.publish(
-            [
-                make_instance(older, "Same Pack", "modrinth"),
-                make_instance(newer, "Same Pack", "curseforge"),
-            ]
-        )
+        # Same PC, launcher and launcher instance ID: the only way two instances collide.
+        older_inst = make_instance(older, "Same Pack", "modrinth", key="same-key")
+        newer_inst = make_instance(newer, "Same Pack", "modrinth", key="same-key")
+        self.assertEqual(older_inst.pack_id, newer_inst.pack_id)
 
-        self.assertEqual(published, ["same-pack"])
-        defn = self.store.latest("same-pack")
+        published = self.publish([older_inst, newer_inst])
+
+        self.assertEqual(published, [older_inst.pack_id])
+        defn = self.store.latest(older_inst.pack_id)
         by_path = {f.path: f for f in defn.files}
         self.assertEqual(by_path["config/a.json"].inline_bytes(), b"new")
-        self.assertEqual(defn.origin_launcher, "curseforge")
+        self.assertEqual(defn.origin_launcher, "modrinth")
 
     def test_known_urls_are_kept_without_lookup(self) -> None:
         game = make_game_dir(self.root / "inst" / "cf", {"mods/x.jar": b"jar bytes"})
@@ -265,7 +268,7 @@ class PublishTests(unittest.TestCase):
         }
         self.publish([inst])
 
-        defn = self.store.latest("cf-pack")
+        defn = self.store.latest(inst.pack_id)
         entry = defn.files[0]
         self.assertEqual(entry.url, "https://example.invalid/x.jar")
         self.assertFalse(entry.is_inline)
@@ -275,12 +278,12 @@ class PublishTests(unittest.TestCase):
         game = make_game_dir(self.root / "inst" / "legacy", {"config/a.json": b"{}"})
         inst = make_instance(game, "Legacy Pack")
         self.publish([inst], now=T_NOW)
-        self.store.latest("legacy-pack").source_modified = None
+        self.store.latest(inst.pack_id).source_modified = None
 
         published = self.publish([inst], now=T_NOW + 3600)
 
-        self.assertEqual(published, ["legacy-pack"])
-        self.assertEqual(self.store.latest("legacy-pack").source_modified, OLD)
+        self.assertEqual(published, [inst.pack_id])
+        self.assertEqual(self.store.latest(inst.pack_id).source_modified, OLD)
 
     def test_republished_after_refresh_interval_even_if_content_matches(self) -> None:
         game = make_game_dir(self.root / "inst" / "long", {"config/a.json": b"{}"})
@@ -291,8 +294,8 @@ class PublishTests(unittest.TestCase):
         os.utime(game / "config" / "a.json", (later, later))
         published = self.publish([inst], now=later + 3600)
 
-        self.assertEqual(published, ["long-pack"])
-        self.assertEqual(self.store.latest("long-pack").source_modified, later)
+        self.assertEqual(published, [inst.pack_id])
+        self.assertEqual(self.store.latest(inst.pack_id).source_modified, later)
 
 
 class StubBase(unittest.TestCase):
@@ -376,7 +379,7 @@ class StubsOnceTests(StubBase):
 
         self.assertEqual(created, [])  # refreshed, not newly added
         cfg = (self.instance("kept") / "instance.cfg").read_text(encoding="utf-8")
-        self.assertIn("name=New Name\n", cfg)
+        self.assertIn("name=New Name · alex\n", cfg)  # display name: pack name + origin PC
         self.assertNotIn("old-command", cfg)
 
     def test_own_packs_are_not_stubbed(self) -> None:
@@ -499,6 +502,53 @@ class FetchPackTests(StubBase):
 
         self.assertIn("download failed", str(ctx.exception))
         self.assertIsNone(prism.installed_revision(self.instances, "fresh"))
+
+
+class PruneTests(StubBase):
+    """stubs_once removes placeholders whose pack is gone, but never against an empty store."""
+
+    def stubs(self) -> list[str]:
+        return sync.stubs_once(self.cfg, self.store, local_pack_ids=set(), now=lambda: T_NOW)
+
+    def test_empty_store_does_not_prune(self):
+        prism.write_stub(make_defn("orphan"), self.instances, "fetch-cmd")
+
+        self.assertEqual(self.stubs(), [])
+
+        self.assertTrue(self.instance("orphan").is_dir())
+
+    def test_pack_missing_from_a_nonempty_store_is_pruned(self):
+        prism.write_stub(make_defn("orphan"), self.instances, "fetch-cmd")
+        self.publish(make_defn("recent", source_modified=T_NOW - DAY))
+
+        self.assertEqual(self.stubs(), ["recent"])
+
+        self.assertFalse(self.instance("orphan").exists())
+        self.assertTrue(self.instance("recent").is_dir())
+
+
+class DiscoverLocalTests(unittest.TestCase):
+    def test_every_discovered_instance_gets_this_pc_as_host(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = Config(sync_dir=root / "sync", host="sam", data_dir=root / "data")
+            found = [
+                SourceInstance(name="A", launcher="modrinth", game_dir=root / "a",
+                               minecraft="1.21.1", loader=Loader("vanilla")),
+            ]
+            cf_found = [
+                SourceInstance(name="B", launcher="curseforge", game_dir=root / "b",
+                               minecraft="1.21.1", loader=Loader("vanilla")),
+            ]
+            with patch("modpack_sync.sync.paths") as mock_paths, \
+                    patch("modpack_sync.sync.modrinth_app.discover", return_value=found), \
+                    patch("modpack_sync.sync.curseforge_app.discover", return_value=cf_found):
+                mock_paths.modrinth_dirs.return_value = [root / "mr"]
+                mock_paths.curseforge_instances_dirs.return_value = [root / "cf"]
+                result = sync.discover_local(cfg)
+
+        self.assertEqual([i.name for i in result], ["A", "B"])
+        self.assertEqual({i.host for i in result}, {"sam"})
 
 
 if __name__ == "__main__":

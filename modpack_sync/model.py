@@ -12,7 +12,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-FORMAT = 2  # 2: no blobs; small files embedded as `data`; source_modified, skipped
+# 2: no blobs; small files embedded as `data`; source_modified, skipped.
+# 3: pack_id is "<host>-<hash of launcher + instance id>" instead of the slugified name.
+#    Older definitions are ignored, so PCs running an older version can't mix name-based
+#    ids back in.
+FORMAT = 3
 LOADERS = ("vanilla", "forge", "neoforge", "fabric", "quilt")
 
 
@@ -21,6 +25,17 @@ def slugify(name: str) -> str:
     ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     slug = re.sub(r"[^a-z0-9]+", "-", ascii_name.lower()).strip("-")[:64].strip("-")
     return slug or "pack"
+
+
+def make_pack_id(host: str, launcher: str, instance_key: str) -> str:
+    """Stable, collision-free pack id: "<host>-<8 hex>".
+
+    Derived from the PC, the launcher and the launcher's own instance ID, not the pack's
+    name, so two different packs that share a name never merge and renaming a pack
+    doesn't turn it into a new one.
+    """
+    digest = hashlib.sha1(f"{launcher}\0{instance_key}".encode("utf-8")).hexdigest()[:8]
+    return f"{slugify(host)}-{digest}"
 
 
 def make_revision(host: str, now: datetime | None = None) -> str:
@@ -64,10 +79,15 @@ class SourceInstance:
     loader: Loader
     # file name (basename, e.g. "sodium.jar") -> known download info
     known_files: dict[str, KnownFile] = field(default_factory=dict)
+    # The launcher's own stable ID for this instance (Modrinth App instances.id,
+    # CurseForge guid). Survives renames.
+    instance_key: str = ""
+    # This PC's name (Config.host); set by discovery.
+    host: str = ""
 
     @property
     def pack_id(self) -> str:
-        return slugify(self.name)
+        return make_pack_id(self.host, self.launcher, self.instance_key or self.game_dir.name)
 
 
 @dataclass

@@ -35,12 +35,12 @@ Prism Launcher                                                (every other PC)
 * `revision` = `YYYYMMDDTHHMMSSZ-<host>` (UTC). Lexical order = time order. Newest wins.
 * Writes go to a temp name in the same directory, then `os.replace` (atomic).
 
-## PackDefinition JSON (format 2, see `modpack_sync/model.py`)
+## PackDefinition JSON (format 3, see `modpack_sync/model.py`)
 
 ```json
 {
-  "format": 2,
-  "pack_id": "fresh-smooth",
+  "format": 3,
+  "pack_id": "sam-1f3a9c2e",
   "name": "Fresh & Smooth",
   "revision": "20261205T230000Z-sam",
   "origin": {"host": "sam", "launcher": "modrinth"},
@@ -80,8 +80,17 @@ VoxelMap map dirs, replay dirs, `server-resource-packs`; directories named `cach
 
 ## Pack identity
 
-`pack_id = slugify(instance display name)`: lowercase ASCII, runs of non `[a-z0-9]` → `-`,
-trimmed, max 64 chars, empty → `pack`. Same name in either launcher on any PC = same pack.
+`pack_id = "<host>-<first 8 hex of sha1(launcher + NUL + instance key)>"`. The instance key is
+the launcher's own ID for the instance: Modrinth App `instances.id`, or CurseForge
+`minecraftinstance.json` `guid`. The fallback is the instance folder name. So:
+
+* two different packs that share a name ("New instance", "test") never merge;
+* renaming a pack keeps its id;
+* a pack copied to another PC is a separate pack there.
+
+Prism shows each pack as **"name · host"**. Placeholders whose pack no longer exists are
+removed, but only if they were never downloaded (no state file, no `saves/`).
+Format 3 introduced this scheme. Format 1–2 definitions (name-based ids) are ignored.
 
 ## Publishing (per source instance, every poll)
 

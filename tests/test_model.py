@@ -2,7 +2,16 @@ import hashlib
 import json
 import unittest
 
-from modpack_sync.model import FORMAT, FileEntry, Loader, PackDefinition
+from modpack_sync.model import (
+    FORMAT,
+    FileEntry,
+    Loader,
+    PackDefinition,
+    SourceInstance,
+    make_pack_id,
+    slugify,
+)
+from pathlib import Path
 
 
 def sha1(data: bytes) -> str:
@@ -64,10 +73,10 @@ class PackDefinitionJsonTests(unittest.TestCase):
         self.assertEqual(by_path["mods/sodium.jar"].url, "https://cdn.invalid/sodium.jar")
         self.assertIsNone(by_path["mods/sodium.jar"].data)
 
-    def test_json_has_format_2_and_fields_per_entry_kind(self):
+    def test_json_has_format_3_and_fields_per_entry_kind(self):
         d = definition().to_json()
         self.assertEqual(d["format"], FORMAT)
-        self.assertEqual(FORMAT, 2)
+        self.assertEqual(FORMAT, 3)
         files = {f["path"]: f for f in d["files"]}
         self.assertNotIn("data", files["mods/sodium.jar"])
         self.assertIsNone(files["config/options.txt"]["url"])
@@ -82,8 +91,17 @@ class PackDefinitionJsonTests(unittest.TestCase):
         self.assertEqual(back.skipped, [])
 
     def test_other_format_is_rejected(self):
+        for old in (1, 2, 4):
+            with self.subTest(format=old):
+                d = definition().to_json()
+                d["format"] = old
+                with self.assertRaises(ValueError):
+                    PackDefinition.from_json(d)
+
+    def test_format_2_definitions_are_no_longer_accepted(self):
+        # Format 2 used name-based pack ids; from_json rejects it so Store ignores it.
         d = definition().to_json()
-        d["format"] = 1
+        d["format"] = 2
         with self.assertRaises(ValueError):
             PackDefinition.from_json(d)
 
@@ -92,6 +110,53 @@ class PackDefinitionJsonTests(unittest.TestCase):
         a = definition(files=[FileEntry.embed("config/x", sha1(raw), raw)])
         b = definition(files=[FileEntry("config/x", sha1(raw), len(raw), "https://x.invalid/x")])
         self.assertEqual(a.content_hash, b.content_hash)
+
+
+class MakePackIdTests(unittest.TestCase):
+    def test_format_is_host_slug_and_eight_hex_digits(self):
+        pid = make_pack_id("Alex PC", "modrinth", "abc-123")
+        self.assertRegex(pid, r"^alex-pc-[0-9a-f]{8}$")
+
+    def test_is_stable(self):
+        self.assertEqual(make_pack_id("sam", "modrinth", "k1"), make_pack_id("sam", "modrinth", "k1"))
+
+    def test_differs_by_launcher_key_and_host(self):
+        base = make_pack_id("sam", "modrinth", "k1")
+        self.assertNotEqual(base, make_pack_id("sam", "curseforge", "k1"))
+        self.assertNotEqual(base, make_pack_id("sam", "modrinth", "k2"))
+        self.assertNotEqual(base, make_pack_id("alex", "modrinth", "k1"))
+
+    def test_launcher_and_key_are_not_ambiguous(self):
+        # The NUL separator keeps ("ab", "c") apart from ("a", "bc").
+        self.assertNotEqual(make_pack_id("sam", "ab", "c"), make_pack_id("sam", "a", "bc"))
+
+    def test_unaffected_by_renaming(self):
+        before = SourceInstance(name="Old Name", launcher="modrinth", game_dir=Path("/x/a"),
+                                minecraft="1.21.1", loader=Loader("fabric", "0.15.7"),
+                                instance_key="k1", host="sam")
+        after = SourceInstance(name="New Name", launcher="modrinth", game_dir=Path("/x/a"),
+                               minecraft="1.21.1", loader=Loader("fabric", "0.15.7"),
+                               instance_key="k1", host="sam")
+        self.assertEqual(before.pack_id, after.pack_id)
+
+    def test_same_name_different_keys_get_different_ids(self):
+        def inst(key):
+            return SourceInstance(name="Same Name", launcher="modrinth", game_dir=Path("/x") / key,
+                                  minecraft="1.21.1", loader=Loader("fabric", "0.15.7"),
+                                  instance_key=key, host="sam")
+        self.assertNotEqual(inst("k1").pack_id, inst("k2").pack_id)
+
+    def test_source_instance_pack_id_uses_key_and_falls_back_to_dir_name(self):
+        with_key = SourceInstance(name="X", launcher="modrinth", game_dir=Path("/x/dir-name"),
+                                  minecraft="1.21.1", loader=Loader("vanilla"),
+                                  instance_key="k1", host="sam")
+        self.assertEqual(with_key.pack_id, make_pack_id("sam", "modrinth", "k1"))
+        no_key = SourceInstance(name="X", launcher="modrinth", game_dir=Path("/x/dir-name"),
+                                minecraft="1.21.1", loader=Loader("vanilla"), host="sam")
+        self.assertEqual(no_key.pack_id, make_pack_id("sam", "modrinth", "dir-name"))
+
+    def test_slugify_still_used_for_host(self):
+        self.assertEqual(make_pack_id("", "modrinth", "k").split("-")[0], slugify("") )
 
 
 if __name__ == "__main__":
