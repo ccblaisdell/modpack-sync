@@ -80,6 +80,9 @@ device and the `ModpackSync` folder (folder ID `modpacksync`) in Syncthing on th
 
 * Only small **definitions** are shared between PCs, never mod files. A definition lists
   where to download each mod, plus small config files.
+* Optional: on a PC that builds packs, set `curseforge_api_key` in the settings file (or the
+  `MODPACK_SYNC_CURSEFORGE_KEY` environment variable) to also find mods that Modrinth doesn't
+  have, on CurseForge. The key is free from console.curseforge.com.
 * A pack appears in Prism, in the **Shared packs** group, under the name it has where it
   was built. Only packs edited in the last 30 days appear (`install_max_age_days`).
 * Nothing is downloaded until someone clicks **Play**. The first launch then downloads the

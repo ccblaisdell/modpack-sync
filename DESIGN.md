@@ -104,6 +104,11 @@ Format 3 introduced this scheme. Format 1–2 definitions (name-based ids) are i
      `minecraftinstance.json` when present and `allowModDistribution` is not false. Every
      other `.jar`/`.zip` is looked up on Modrinth by sha1 (`POST
      https://api.modrinth.com/v2/version_files`, batched ≤ 500).
+   * **CurseForge fallback** (only when `curseforge_api_key` is set). Jars/zips Modrinth
+     doesn't know are fingerprinted (MurmurHash2, seed 1, over the bytes with whitespace
+     removed) and sent to `POST https://api.curseforge.com/v1/fingerprints/432`, batched
+     ≤ 1000. A match is used only if it has a non-null `downloadUrl` and its sha1 equals
+     the file's sha1.
    * **Embedded.** Other files of ≤ 256 KiB (configs, scripts) are embedded,
      smallest first, up to 2 MiB per pack.
    * **Left out**, and listed in `skipped`: jars/zips with no public URL (mods added by
@@ -185,6 +190,7 @@ install_own_packs = false
 modrinth_dir = "..."        # overrides; may be a list for Linux (native + flatpak)
 curseforge_instances_dir = "..."
 prism_dir = "..."
+curseforge_api_key = "..."  # build PCs only; or env MODPACK_SYNC_CURSEFORGE_KEY
 ```
 
 ## Service install
