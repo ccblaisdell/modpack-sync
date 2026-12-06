@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import io
 import tempfile
@@ -12,17 +13,6 @@ from modpack_sync.model import FileEntry
 
 def sha1(data: bytes) -> str:
     return hashlib.sha1(data).hexdigest()
-
-
-class FakeStore:
-    def __init__(self, blob_dir: Path):
-        self.blob_dir = blob_dir
-
-    def blob_path(self, sha: str) -> Path:
-        return self.blob_dir / sha[:2] / sha
-
-    def has_blob(self, sha: str) -> bool:
-        return self.blob_path(sha).is_file()
 
 
 class FakeResponse:
@@ -68,9 +58,6 @@ class FetcherTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         root = Path(self._tmp.name)
         self.cache = root / "cache"
-        self.blob_dir = root / "blobs"
-        self.blob_dir.mkdir()
-        self.store = FakeStore(self.blob_dir)
         self.url = "https://cdn.example.invalid/mods/a.jar"
         self.data = b"jar bytes " * 100
         self.sha = sha1(self.data)
@@ -81,7 +68,7 @@ class FetcherTests(unittest.TestCase):
 
     def fetcher(self, script):
         self.opener = FakeOpener(script)
-        return Fetcher(self.cache, self.store, opener=self.opener)
+        return Fetcher(self.cache, opener=self.opener)
 
     def test_download_success_and_user_agent(self):
         f = self.fetcher({self.url: [self.data]})
@@ -109,18 +96,27 @@ class FetcherTests(unittest.TestCase):
         self.assertEqual(f.fetch(self.entry).read_bytes(), self.data)
         self.assertEqual(len(self.opener.requests), 1)
 
-    def test_blob_is_copied_from_store(self):
-        blob = self.store.blob_path(self.sha)
-        blob.parent.mkdir(parents=True)
-        blob.write_bytes(self.data)
-        entry = FileEntry("config/x.json", self.sha, len(self.data), None)
+    def test_inline_entry_is_written_to_cache_without_network(self):
+        entry = FileEntry.embed("config/x.json", self.sha, self.data)
         f = self.fetcher({})
         path = f.fetch(entry)
+        self.assertEqual(path, f.cache_path(self.sha))
         self.assertEqual(path.read_bytes(), self.data)
         self.assertEqual(self.opener.requests, [])
+        self.assertEqual(files_under(self.cache), [path])  # no temp files left behind
 
-    def test_missing_blob_raises_fetch_error(self):
-        entry = FileEntry("config/x.json", self.sha, len(self.data), None)
+    def test_corrupted_inline_entry_raises_and_leaves_no_cache_file(self):
+        # Well-formed embedded data whose bytes are not the file the sha1 names.
+        entry = FileEntry.embed("config/x.json", self.sha, b"tampered bytes")
+        f = self.fetcher({})
+        with self.assertRaises(FetchError):
+            f.fetch(entry)
+        self.assertEqual(files_under(self.cache), [])
+        self.assertEqual(self.opener.requests, [])
+
+    def test_undecodable_inline_entry_raises_fetch_error(self):
+        not_gzip = base64.b64encode(b"this is not gzip").decode("ascii")
+        entry = FileEntry("config/x.json", self.sha, len(self.data), None, not_gzip)
         with self.assertRaises(FetchError):
             self.fetcher({}).fetch(entry)
         self.assertEqual(files_under(self.cache), [])

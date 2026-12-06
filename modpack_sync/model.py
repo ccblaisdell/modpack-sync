@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import gzip
 import hashlib
 import json
 import re
@@ -10,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-FORMAT = 1
+FORMAT = 2  # 2: no blobs; small files embedded as `data`; source_modified, skipped
 LOADERS = ("vanilla", "forge", "neoforge", "fabric", "quilt")
 
 
@@ -83,14 +85,31 @@ class LocalPack:
 
 @dataclass
 class FileEntry:
+    """One file of a pack: downloaded from `url`, or small enough to be embedded as `data`.
+
+    `data` is the file's bytes, gzip-compressed then base64-encoded. Exactly one of
+    `url` / `data` is set. No file content is ever synced any other way.
+    """
+
     path: str
     sha1: str
     size: int
-    url: str | None = None  # None -> bytes live in blobs/
+    url: str | None = None
+    data: str | None = None
 
     @property
-    def is_blob(self) -> bool:
-        return self.url is None
+    def is_inline(self) -> bool:
+        return self.data is not None
+
+    def inline_bytes(self) -> bytes:
+        if self.data is None:
+            raise ValueError(f"{self.path} has no embedded data")
+        return gzip.decompress(base64.b64decode(self.data))
+
+    @classmethod
+    def embed(cls, path: str, sha1: str, raw: bytes) -> "FileEntry":
+        data = base64.b64encode(gzip.compress(raw, mtime=0)).decode("ascii")
+        return cls(path, sha1, len(raw), None, data)
 
 
 def content_hash(minecraft: str, loader: Loader, files: list[FileEntry] | list[LocalFile]) -> str:
@@ -113,6 +132,11 @@ class PackDefinition:
     loader: Loader
     files: list[FileEntry]
     content_hash: str = ""
+    # Unix time of the newest file in the source instance when published (when the pack
+    # was last edited or played on the PC that built it).
+    source_modified: float | None = None
+    # Paths left out because they have no public download URL and are too big to embed.
+    skipped: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.content_hash:
@@ -128,8 +152,11 @@ class PackDefinition:
             "minecraft": self.minecraft,
             "loader": {"type": self.loader.type, "version": self.loader.version},
             "content_hash": self.content_hash,
+            "source_modified": self.source_modified,
+            "skipped": sorted(self.skipped),
             "files": [
                 {"path": f.path, "sha1": f.sha1, "size": f.size, "url": f.url}
+                | ({"data": f.data} if f.data is not None else {})
                 for f in sorted(self.files, key=lambda f: f.path)
             ],
         }
@@ -146,8 +173,13 @@ class PackDefinition:
             origin_launcher=d["origin"]["launcher"],
             minecraft=d["minecraft"],
             loader=Loader(d["loader"]["type"], d["loader"].get("version")),
-            files=[FileEntry(f["path"], f["sha1"], f["size"], f.get("url")) for f in d["files"]],
+            files=[
+                FileEntry(f["path"], f["sha1"], f["size"], f.get("url"), f.get("data"))
+                for f in d["files"]
+            ],
             content_hash=d["content_hash"],
+            source_modified=d.get("source_modified"),
+            skipped=list(d.get("skipped") or []),
         )
 
     def dumps(self) -> str:

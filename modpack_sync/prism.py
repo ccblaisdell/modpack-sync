@@ -102,6 +102,55 @@ def _component(uid: str, version: str | None) -> dict:
     return {"uid": uid, "version": version}
 
 
+# -- placeholder ("stub") instances ----------------------------------------------
+
+GROUPS_FILE = "instgroups.json"
+GROUP_NAME = "Shared packs"
+
+
+def write_stub(defn: PackDefinition, instances_dir: Path, prelaunch_command: str) -> bool:
+    """Create or refresh the lightweight Prism instance for ``defn``. Downloads nothing.
+
+    The instance has Prism's per-instance pre-launch command set to ``prelaunch_command``,
+    which fetches the pack's files when someone clicks Play. Returns True if the instance
+    was newly created.
+    """
+    instances_dir = Path(instances_dir)
+    inst = instance_dir(instances_dir, defn.pack_id)
+    created = not inst.exists()
+    pack_json = json.dumps(mmc_pack(defn), indent=1).encode("utf-8")
+    inst.mkdir(parents=True, exist_ok=True)
+    _write_instance_cfg(
+        inst / INSTANCE_CFG,
+        defn.name,
+        {"OverrideCommands": "true", "PreLaunchCommand": prelaunch_command},
+    )
+    mmc = inst / MMC_PACK
+    if not mmc.is_file() or mmc.read_bytes() != pack_json:
+        _atomic_write(mmc, pack_json)
+    if created:
+        _add_to_group(instances_dir, inst.name)
+    return created
+
+
+def _add_to_group(instances_dir: Path, inst_name: str) -> None:
+    """Best effort: list the instance under GROUP_NAME in Prism's instgroups.json."""
+    path = instances_dir / GROUPS_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        if not isinstance(data, dict):
+            data = {}
+        groups = data.setdefault("groups", {})
+        group = groups.setdefault(GROUP_NAME, {"hidden": False, "instances": []})
+        members = group.setdefault("instances", [])
+        if inst_name not in members:
+            members.append(inst_name)
+        data.setdefault("formatVersion", "1")
+        _atomic_write(path, json.dumps(data, indent=4).encode("utf-8"))
+    except (OSError, ValueError) as e:
+        log.warning("could not add %s to the %r group: %s", inst_name, GROUP_NAME, e)
+
+
 # -- install -----------------------------------------------------------------
 
 def install(
@@ -312,28 +361,35 @@ def _atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
-def _write_instance_cfg(path: Path, name: str) -> None:
-    """Create instance.cfg if missing; otherwise only change its name= line(s)."""
-    safe_name = name.replace("\r", " ").replace("\n", " ").strip()
+def _write_instance_cfg(path: Path, name: str, extra: dict[str, str] | None = None) -> None:
+    """Create instance.cfg if missing; otherwise only change the keys we own.
+
+    `name` (and any `extra` keys) are set; every other line is kept byte-for-byte.
+    """
+    values = {"name": name.replace("\r", " ").replace("\n", " ").strip()}
+    for k, v in (extra or {}).items():
+        values[k] = v.replace("\r", " ").replace("\n", " ")
     if not path.exists():
-        _atomic_write(path, CFG_TEMPLATE.format(name=safe_name).encode("utf-8"))
+        body = CFG_TEMPLATE.format(name=values.pop("name"))
+        body += "".join(f"{k}={v}\n" for k, v in values.items())
+        _atomic_write(path, body.encode("utf-8"))
         return
 
     raw = path.read_bytes().decode("utf-8", errors="surrogateescape")
     out: list[str] = []
-    found = False
+    seen: set[str] = set()
     for line in raw.splitlines(keepends=True):
         key = line.split("=", 1)[0].strip() if "=" in line else None
-        if key == "name":
+        if key in values:
             eol = "\r\n" if line.endswith("\r\n") else "\n"
-            out.append(f"name={safe_name}{eol}")
-            found = True
+            out.append(f"{key}={values[key]}{eol}")
+            seen.add(key)
         else:
             out.append(line)
-    if not found:
-        if out and not out[-1].endswith("\n"):
-            out[-1] += "\n"
-        out.append(f"name={safe_name}\n")
+    missing = [k for k in values if k not in seen]
+    if missing and out and not out[-1].endswith("\n"):
+        out[-1] += "\n"
+    out.extend(f"{k}={values[k]}\n" for k in missing)
     new = "".join(out)
     if new != raw:
         _atomic_write(path, new.encode("utf-8", errors="surrogateescape"))

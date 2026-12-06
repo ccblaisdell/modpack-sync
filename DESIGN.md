@@ -1,24 +1,27 @@
 # modpack-sync design
 
 A background program that runs on every home PC (macOS, Windows 10/11, Bazzite Linux).
-It notices modpacks built in the **Modrinth App** or **CurseForge App**, publishes a small
-*definition* of each into a shared folder (kept in sync between PCs by Syncthing), and
-installs every definition into **Prism Launcher** on every PC. Nobody exports or imports anything.
+It notices modpacks built in the **Modrinth App** or **CurseForge App** and publishes a
+small **definition** of each into a shared folder, which Syncthing keeps in sync between
+PCs. On every other PC, each recently edited pack appears in **Prism Launcher** as a
+lightweight placeholder. A pack's files are only downloaded when someone clicks **Play**.
+
+**No mod or game files are ever synced.** Only definitions are synced: download URLs, plus
+small config files embedded as text.
 
 Python 3.11+, **standard library only** (no pip installs). Tests use `unittest`
-(`python3 -m unittest discover -s tests`). Package: `modpack_sync/`.
+(`python3 -m unittest discover -s tests -t .`). Package: `modpack_sync/`.
 
 ## Flow
 
 ```
-Modrinth App / CurseForge App instance
-   └─ sources.*           scan → LocalPack (files + hashes, mc version, loader)
-        └─ resolve        map each file to a download URL, or mark it as a blob
-             └─ store     write packs/<pack_id>/<revision>.json + blobs/ into the sync dir
-                              ⇅ Syncthing (any PC can publish; files are never edited)
-             store        read the newest revision of every pack
-        └─ download       fetch URLs / copy blobs into a local cache, verify sha1
-   └─ prism               write/update a Prism instance (never touching saves etc.)
+Modrinth App / CurseForge App instance                       (PC that built the pack)
+   └─ sources.*     scan → LocalPack (files + hashes, mc version, loader)
+        └─ resolve  URL for each mod; embed small configs; leave the rest out
+             └─ store   packs/<pack_id>/<revision>.json   ⇅ Syncthing (definitions only)
+Prism Launcher                                                (every other PC)
+   └─ stubs     placeholder instance: instance.cfg + mmc-pack.json + pre-launch command
+   └─ Play  →   pre-launch `fetch <pack_id>` → download files, verify sha1 → game starts
 ```
 
 ## Shared sync folder (`sync_dir`, synced by Syncthing)
@@ -26,34 +29,38 @@ Modrinth App / CurseForge App instance
 ```
 <sync_dir>/
   packs/<pack_id>/<revision>.json     one PackDefinition, written once, never modified
-  blobs/<sha1[:2]>/<sha1>             raw file content for files with no public URL
 ```
 
 * Files are immutable, so two PCs publishing at once can't conflict.
 * `revision` = `YYYYMMDDTHHMMSSZ-<host>` (UTC). Lexical order = time order. Newest wins.
 * Writes go to a temp name in the same directory, then `os.replace` (atomic).
 
-## PackDefinition JSON (see `modpack_sync/model.py`)
+## PackDefinition JSON (format 2, see `modpack_sync/model.py`)
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "pack_id": "fresh-smooth",
   "name": "Fresh & Smooth",
   "revision": "20261205T230000Z-sam",
   "origin": {"host": "sam", "launcher": "modrinth"},
   "minecraft": "1.21.1",
   "loader": {"type": "neoforge", "version": "21.1.267"},
-  "content_hash": "<sha256 of canonical content>",
+  "content_hash": "<sha256 of the scanned instance>",
+  "source_modified": 1764975600.0,
+  "skipped": ["mods/hand-added.jar"],
   "files": [
     {"path": "mods/sodium.jar", "sha1": "...", "size": 123, "url": "https://cdn.modrinth.com/..."},
-    {"path": "config/sodium.json", "sha1": "...", "size": 45, "url": null}
+    {"path": "config/sodium.json", "sha1": "...", "size": 45, "url": null, "data": "<gzip+base64>"}
   ]
 }
 ```
 
-A file with `url: null` is a **blob**: its bytes are in `blobs/`. Paths always use `/`.
-`loader.type` is one of `vanilla`, `forge`, `neoforge`, `fabric`, `quilt`.
+Each file has exactly one of `url` (downloaded at Play) or `data` (embedded bytes).
+`skipped` lists files that were left out (see below). `source_modified` is the newest file
+time in the source instance, meaning when the pack was last edited or played where it was
+built. Paths always use `/`. `loader.type` is one of `vanilla`, `forge`, `neoforge`,
+`fabric`, `quilt`.
 
 ## What gets synced from an instance folder
 
@@ -69,8 +76,7 @@ data and mod caches (big, rebuildable, sometimes private — server addresses, a
 top-level `.bobby`, `essential`, `automodpack`, `pfm`, `modernfix`, `journeymap`, Xaero and
 VoxelMap map dirs, replay dirs, `server-resource-packs`; directories named `cache`, `.cache`,
 `caches`, `.connector` at any depth; and files `*.log.gz`, `*.bak`, `.sl_password` anywhere.
-`sources/common.py` is the authoritative list. Single blob files over
-100 MB that are not under `mods/` are skipped with a warning.
+`sources/common.py` is the authoritative list.
 
 ## Pack identity
 
@@ -81,31 +87,57 @@ trimmed, max 64 chars, empty → `pack`. Same name in either launcher on any PC 
 
 1. Skip if the instance is being played (a running process's command line contains the
    instance path), or if any file changed in the last 30 s (still being edited).
-2. Scan → `LocalPack`. Compute `content_hash`. If equal to the newest published revision's
-   `content_hash` for that `pack_id`, do nothing.
-3. Resolve URLs: CurseForge-App files use `installedFile.downloadUrl` from
-   `minecraftinstance.json` when present and `allowModDistribution` is not false. Every
-   still-unresolved `.jar`/`.zip` is looked up on Modrinth by sha1 (`POST
-   https://api.modrinth.com/v2/version_files`, batched ≤ 500). The rest become blobs.
-4. Write blobs (skip existing), then the definition.
+2. Scan → `LocalPack`. Compute `content_hash`. Do nothing if it equals the newest
+   published revision's hash, unless the instance's newest file is a day or more newer
+   than that revision's `source_modified`. A republish then keeps the age filter accurate.
+3. Resolve each file:
+   * **Download URL.** CurseForge-App files use `installedFile.downloadUrl` from
+     `minecraftinstance.json` when present and `allowModDistribution` is not false. Every
+     other `.jar`/`.zip` is looked up on Modrinth by sha1 (`POST
+     https://api.modrinth.com/v2/version_files`, batched ≤ 500).
+   * **Embedded.** Other files of ≤ 256 KiB (configs, scripts) are embedded,
+     smallest first, up to 2 MiB per pack.
+   * **Left out**, and listed in `skipped`: jars/zips with no public URL (mods added by
+     hand, CurseForge mods whose authors block third-party downloads), and anything else
+     too big to embed. A strategy for those is an open question; mod files are never
+     synced.
+4. Write the definition.
 
-## Installing (per pack, newest revision, every poll)
+## Prism placeholders (every poll; downloads nothing)
 
-* Skip packs whose `pack_id` also exists in a local Modrinth/CurseForge instance on this PC
-  (the builder already has it) unless `install_own_packs = true`.
-* Prism instance dir: `<prism instances>/msync-<pack_id>/`, game dir `minecraft/`.
-  `instance.cfg`, `mmc-pack.json` (components below), and
-  `minecraft/.modpack-sync.json` = `{"pack_id", "revision", "files": {path: sha1}}`.
-* Skip if that instance is running. Download everything first (cache dir, verify sha1);
-  only then change the instance. Remove files that the previous revision managed but the
-  new one doesn't (only if their sha1 still matches what we installed). Never touch files
-  we never managed (saves, options.txt, servers.dat, screenshots, user-added mods).
+* Skip packs whose `pack_id` also exists in a local Modrinth/CurseForge instance on this
+  PC (the builder already has it), unless `install_own_packs = true`.
+* Create a placeholder only for packs with `source_modified` within
+  `install_max_age_days` (default 30; 0 = all). Placeholders that already exist are always
+  refreshed and are never removed.
+* Instance dir: `<prism instances>/msync-<pack_id>/` with `instance.cfg` (name,
+  `OverrideCommands=true`, `PreLaunchCommand=…`; other user settings are kept),
+  `mmc-pack.json` (components below), and the group "Shared packs" in `instgroups.json`.
 * mmc-pack components:
   * minecraft: `{"uid": "net.minecraft", "version": MC, "important": true}`
   * forge: `net.minecraftforge`; neoforge: `net.neoforged`
   * fabric: `net.fabricmc.intermediary` (version = MC) + `net.fabricmc.fabric-loader`
   * quilt: `net.fabricmc.intermediary` (version = MC) + `org.quiltmc.quilt-loader`
   * file: `{"formatVersion": 1, "components": [...]}`
+
+## Fetch at Play (Prism pre-launch command)
+
+* Native Prism runs `<python> <app>/fetch.py <pack_id>` (`pythonw.exe` on Windows, so no
+  console window). Flatpak Prism can't see the sync folder or run host programs, so it
+  runs `sh <instance>/.msync-fetch.sh`. That script writes `.msync-request` in the
+  instance dir and waits. The host service checks every 2 s, writes `.msync-accepted`,
+  fetches, and writes `.msync-result` (exit code + message). No sandbox permissions
+  are changed.
+* Already at the newest revision → exit 0 immediately. Definition missing but files
+  present → play what's installed.
+* Refuse (exit 1, so Prism cancels the launch with the message) if the download would leave
+  less than `min_free_gb` (default 15) free.
+* Download everything first (cache dir, verify sha1). Only then change the instance, using
+  the same safety rules as before: game dir `minecraft/`, state file
+  `minecraft/.modpack-sync.json` = `{"pack_id", "revision", "files": {path: sha1}}`. Remove
+  files the previous revision managed but the new one doesn't, only if they're unmodified.
+  Never touch files we never managed (saves, options.txt, servers.dat, screenshots,
+  user-added mods). Delete the cache entries afterwards.
 
 ## Local machine paths (module `paths`)
 

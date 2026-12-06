@@ -61,13 +61,36 @@ To check it works straight away without installing the auto-start, run
 `python3 -m modpack_sync once`. To remove the auto-start later, run
 `python3 -m modpack_sync uninstall-service`.
 
+### Windows: one-step setup
+
+`scripts/setup-windows.ps1` does all of the above on a Windows PC, for any account, including
+a standard (non-admin) kid's account. Run it from an **administrator** PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -User <account> -HostLabel <pc-name>
+```
+
+It installs Python, Prism Launcher and Syncthing for all users, downloads this repo into the
+account's `AppData\Local\modpack-sync-app`, writes the config, and registers two hidden logon
+tasks that run as that account: Syncthing and modpack-sync. It's safe to re-run, which is also
+how to update modpack-sync. It prints the PC's Syncthing device ID. You still have to add that
+device and the `ModpackSync` folder (folder ID `modpacksync`) in Syncthing on the other PCs.
+
 ## How it behaves
 
-* A pack appears in Prism under the same name it has in the launcher where it was built.
+* Only small **definitions** are shared between PCs, never mod files. A definition lists
+  where to download each mod, plus small config files.
+* A pack appears in Prism, in the **Shared packs** group, under the name it has where it
+  was built. Only packs edited in the last 30 days appear (`install_max_age_days`).
+* Nothing is downloaded until someone clicks **Play**. The first launch then downloads the
+  pack's mods (Prism shows "Running pre-launch command"), and later launches only fetch
+  what changed. If downloading would leave less than 15 GB free (`min_free_gb`), the
+  launch is cancelled with a message saying so.
+* Mods with no public download link (added by hand, or blocked by their author) are left
+  out of the shared version, and `status` lists them. Such a pack may not start until
+  they're added by hand.
 * Packs built on this PC are not also added to Prism on this PC, since they are already in the
   launcher they were built in. Set `install_own_packs = true` in the settings file to change that.
-* Updates are applied when the game is closed. If the game is open, the update waits for the
-  next check.
 * Deleting a pack does not delete it on other PCs.
 * Worlds, screenshots, options and anything else you added by hand in a pack are never touched.
 
@@ -92,4 +115,4 @@ Common problems:
 ## How it works
 
 The design, the shared folder layout and the publish/install rules are in
-[DESIGN.md](DESIGN.md). The module contracts are in [INTERFACES.md](INTERFACES.md).
+[DESIGN.md](DESIGN.md).

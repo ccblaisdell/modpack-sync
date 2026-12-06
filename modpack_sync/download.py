@@ -13,17 +13,14 @@ import http.client
 import logging
 import os
 import re
-import shutil
 import tempfile
 import time
 import urllib.request
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import Callable
 
 from .model import FileEntry
 
-if TYPE_CHECKING:  # pragma: no cover
-    from .store import Store
 
 try:
     from .resolve import USER_AGENT
@@ -60,11 +57,9 @@ class Fetcher:
     def __init__(
         self,
         cache_dir: Path,
-        store: "Store",
         opener: Callable = urllib.request.urlopen,
     ) -> None:
         self.cache_dir = Path(cache_dir)
-        self.store = store
         self.opener = opener
 
     def cache_path(self, sha1: str) -> Path:
@@ -80,29 +75,27 @@ class Fetcher:
             log.warning("cache entry %s is corrupt; fetching again", dest)
             dest.unlink()
 
-        if entry.is_blob:
-            self._from_blob(entry, dest)
+        if entry.is_inline:
+            self._from_inline(entry, dest)
         else:
             self._download(entry, dest)
         return dest
 
-    # -- blobs -----------------------------------------------------------------
+    # -- embedded files ----------------------------------------------------------
 
-    def _from_blob(self, entry: FileEntry, dest: Path) -> None:
+    def _from_inline(self, entry: FileEntry, dest: Path) -> None:
         sha1 = _checked_sha1(entry.sha1)
-        if not self.store.has_blob(sha1):
-            raise FetchError(f"blob {sha1} for {entry.path} is not synced yet")
-        src = Path(self.store.blob_path(sha1))
+        try:
+            raw = entry.inline_bytes()
+        except (ValueError, OSError, EOFError) as e:
+            raise FetchError(f"embedded data for {entry.path} is unreadable: {e}") from e
+        if hashlib.sha1(raw).hexdigest() != sha1:
+            raise FetchError(f"embedded data for {entry.path} failed sha1 verification")
         dest.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".", suffix=".part")
-        os.close(fd)
         try:
-            try:
-                shutil.copyfile(src, tmp)
-            except OSError as e:
-                raise FetchError(f"cannot read blob {sha1}: {e}") from e
-            if _sha1_file(Path(tmp)) != sha1:
-                raise FetchError(f"blob {sha1} for {entry.path} failed sha1 verification")
+            with os.fdopen(fd, "wb") as out:
+                out.write(raw)
             os.replace(tmp, dest)
         except BaseException:
             with contextlib.suppress(OSError):

@@ -1,4 +1,5 @@
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -240,6 +241,85 @@ class SafetyTests(PrismTestCase):
             cfg,
             "[General]\nConfigVersion=1.2\nname=New Name\nMaxMemAlloc=8192\niconKey=default\n",
         )
+
+
+STUB_CMD = '"python" fetch.py fresh-smooth'
+
+
+class StubTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.instances = Path(self._tmp.name) / "instances"
+        self.inst = prism.instance_dir(self.instances, "fresh-smooth")
+        self.defn = PackDefinition(
+            pack_id="fresh-smooth", name="Fresh & Smooth", revision="20261205T230000Z-sam",
+            origin_host="sam", origin_launcher="modrinth", minecraft="1.21.1",
+            loader=NEOFORGE, files=[],
+        )
+
+    def groups(self):
+        return json.loads((self.instances / prism.GROUPS_FILE).read_text(encoding="utf-8"))
+
+    def test_creates_placeholder_without_game_files(self):
+        self.assertTrue(prism.write_stub(self.defn, self.instances, STUB_CMD))
+        cfg = (self.inst / "instance.cfg").read_text(encoding="utf-8")
+        self.assertIn("name=Fresh & Smooth\n", cfg)
+        self.assertIn("OverrideCommands=true\n", cfg)
+        self.assertIn(f"PreLaunchCommand={STUB_CMD}\n", cfg)
+        self.assertEqual(json.loads((self.inst / "mmc-pack.json").read_text(encoding="utf-8")),
+                         prism.mmc_pack(self.defn))
+        self.assertEqual(sorted(p.name for p in self.inst.iterdir()), ["instance.cfg", "mmc-pack.json"])
+        self.assertIsNone(prism.installed_revision(self.instances, "fresh-smooth"))
+
+    def test_new_instance_is_listed_in_shared_packs_group(self):
+        prism.write_stub(self.defn, self.instances, STUB_CMD)
+        data = self.groups()
+        self.assertEqual(data["groups"][prism.GROUP_NAME]["instances"], ["msync-fresh-smooth"])
+        self.assertIn("formatVersion", data)
+
+    def test_refresh_is_not_a_new_instance_and_does_not_duplicate_group_entry(self):
+        self.assertTrue(prism.write_stub(self.defn, self.instances, STUB_CMD))
+        self.assertFalse(prism.write_stub(self.defn, self.instances, STUB_CMD))
+        self.assertEqual(self.groups()["groups"][prism.GROUP_NAME]["instances"], ["msync-fresh-smooth"])
+
+    def test_refresh_updates_owned_lines_and_keeps_user_lines(self):
+        self.inst.mkdir(parents=True)
+        (self.inst / "instance.cfg").write_text(
+            "[General]\nConfigVersion=1.2\nname=Old Name\nMaxMemAlloc=8192\n"
+            "OverrideCommands=false\nPreLaunchCommand=old-command\niconKey=default\n",
+            encoding="utf-8",
+        )
+        self.assertFalse(prism.write_stub(self.defn, self.instances, STUB_CMD))
+        cfg = (self.inst / "instance.cfg").read_text(encoding="utf-8")
+        self.assertEqual(
+            cfg,
+            "[General]\nConfigVersion=1.2\nname=Fresh & Smooth\nMaxMemAlloc=8192\n"
+            f"OverrideCommands=true\nPreLaunchCommand={STUB_CMD}\niconKey=default\n",
+        )
+        self.assertFalse((self.instances / prism.GROUPS_FILE).exists())
+
+    def test_refresh_rewrites_mmc_pack_when_loader_changes(self):
+        prism.write_stub(self.defn, self.instances, STUB_CMD)
+        newer = PackDefinition(
+            pack_id="fresh-smooth", name="Fresh & Smooth", revision="20261206T000000Z-sam",
+            origin_host="sam", origin_launcher="modrinth", minecraft="1.21.4",
+            loader=NEOFORGE, files=[],
+        )
+        prism.write_stub(newer, self.instances, STUB_CMD)
+        self.assertEqual(json.loads((self.inst / "mmc-pack.json").read_text(encoding="utf-8")),
+                         prism.mmc_pack(newer))
+
+    def test_existing_group_file_entries_are_kept(self):
+        self.instances.mkdir(parents=True)
+        (self.instances / prism.GROUPS_FILE).write_text(json.dumps({
+            "formatVersion": "1",
+            "groups": {"Mine": {"hidden": False, "instances": ["1.20.1"]}},
+        }), encoding="utf-8")
+        prism.write_stub(self.defn, self.instances, STUB_CMD)
+        data = self.groups()
+        self.assertEqual(data["groups"]["Mine"]["instances"], ["1.20.1"])
+        self.assertEqual(data["groups"][prism.GROUP_NAME]["instances"], ["msync-fresh-smooth"])
 
 
 if __name__ == "__main__":
