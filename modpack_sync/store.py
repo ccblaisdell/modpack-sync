@@ -67,22 +67,36 @@ class Store:
                 out[pack_dir.name] = defn
         return out
 
-    def _latest_in(self, pack_dir: Path) -> PackDefinition | None:
-        """Newest parseable revision in one pack directory (lexical max of the stem)."""
+    @staticmethod
+    def _revision_files(pack_dir: Path) -> list[Path]:
+        """Revision files in one pack directory, newest first (lexical order of the stem)."""
         try:
             entries = list(pack_dir.iterdir())
         except (FileNotFoundError, NotADirectoryError):
-            return None
+            return []
         candidates = [
             p
             for p in entries
             if not _ignored(p.name) and p.name.endswith(".json") and p.is_file()
         ]
-        for path in sorted(candidates, key=lambda p: p.stem, reverse=True):
+        return sorted(candidates, key=lambda p: p.stem, reverse=True)
+
+    def _latest_in(self, pack_dir: Path) -> PackDefinition | None:
+        """Newest parseable revision in one pack directory."""
+        for path in self._revision_files(pack_dir):
             defn = self._read(path)
             if defn is not None:
                 return defn
         return None
+
+    def prune(self, pack_id: str, keep: int = 5) -> int:
+        """Delete all but the newest `keep` revision files of one pack. Returns how many were removed."""
+        removed = 0
+        for path in self._revision_files(self.packs_dir / pack_id)[keep:]:
+            path.unlink(missing_ok=True)
+            log.debug("pruned old revision %s", path)
+            removed += 1
+        return removed
 
     @staticmethod
     def _read(path: Path) -> PackDefinition | None:

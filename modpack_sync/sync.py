@@ -20,10 +20,17 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from modpack_sync import paths, peer, prism, procs, resolve
+from modpack_sync import paths, peer, prism, resolve
 from modpack_sync.download import Fetcher, FetchError
 from modpack_sync.hashcache import HashCache
-from modpack_sync.model import FileEntry, PackDefinition, SourceInstance, content_hash, make_revision
+from modpack_sync.model import (
+    FileEntry,
+    PackDefinition,
+    SourceInstance,
+    content_hash,
+    make_revision,
+    revision_time,
+)
 from modpack_sync.resolve import ResolveError
 from modpack_sync.sources import curseforge_app, modrinth_app
 from modpack_sync.sources.common import newest_mtime, scan
@@ -36,6 +43,8 @@ logger = logging.getLogger(__name__)
 
 # An instance whose files changed this recently is probably still being edited.
 RECENT_SECONDS = 30
+# A pack that already has a published definition is republished at most this often.
+MIN_REPUBLISH_SECONDS = 600
 LOG_MAX_BYTES = 1024 * 1024
 LOG_BACKUPS = 3
 
@@ -65,12 +74,14 @@ def publish_once(
     *,
     discover_sources: Callable[[Config], list[SourceInstance]] = discover_local,
     now: Callable[[], float] = time.time,
-    in_use: Callable[[Path], bool] = procs.is_path_in_use,
     lookup: Callable[[list[str]], dict[str, str]] = resolve.modrinth_lookup_sha1,
     cf_lookup: resolve.CfLookup | None = None,
     url_cache: dict[str, str],
 ) -> list[str]:
     """Publish a new revision for every local pack whose content changed. Returns pack_ids published.
+
+    A pack is skipped while its files changed in the last RECENT_SECONDS, and while its newest
+    revision is younger than MIN_REPUBLISH_SECONDS. Packs being played are published too.
 
     CurseForge fingerprint lookups run only when cfg.curseforge_api_key is set; `cf_lookup`
     replaces the real CurseForge call (for tests).
@@ -101,11 +112,11 @@ def publish_once(
     published: list[str] = []
     for pack_id in sorted(candidates):
         inst, mtime = candidates[pack_id]
-        if in_use(inst.game_dir):
-            logger.debug("%s is being played, skipping", inst.name)
-            continue
         if now() - mtime < RECENT_SECONDS:
             logger.debug("%s changed in the last %ds, skipping", inst.name, RECENT_SECONDS)
+            continue
+        if _published_too_recently(store, pack_id, now()):
+            logger.debug("%s was published less than %ds ago, skipping", inst.name, MIN_REPUBLISH_SECONDS)
             continue
         try:
             if _publish_one(
@@ -168,7 +179,25 @@ def _publish_one(
     )
     store.publish(defn)
     logger.info("published %s as %s", defn.pack_id, defn.revision)
+    try:
+        store.prune(defn.pack_id)
+    except OSError:
+        logger.warning("could not remove old revisions of %s", defn.pack_id, exc_info=True)
     return True
+
+
+def _published_too_recently(store: Store, pack_id: str, t: float) -> bool:
+    """True if the pack's newest revision was published less than MIN_REPUBLISH_SECONDS before t.
+
+    A pack with no definition yet, or a revision whose stamp can't be read, is never limited.
+    """
+    latest = store.latest(pack_id)
+    if latest is None:
+        return False
+    published_at = revision_time(latest.revision)
+    if published_at is None:
+        return False
+    return t - published_at < MIN_REPUBLISH_SECONDS
 
 
 # Flatpak Prism can't see the sync folder or run host programs, so its pre-launch command

@@ -42,6 +42,7 @@ class FakeStore:
     def __init__(self) -> None:
         self.defs: dict[str, list[PackDefinition]] = {}
         self.published: list[PackDefinition] = []
+        self.pruned: list[str] = []
 
     def latest(self, pack_id: str) -> PackDefinition | None:
         found = self.defs.get(pack_id)
@@ -57,6 +58,10 @@ class FakeStore:
         self.defs.setdefault(defn.pack_id, []).append(defn)
         self.published.append(defn)
         return Path(f"packs/{defn.pack_id}/{defn.revision}.json")
+
+    def prune(self, pack_id: str, keep: int = 5) -> int:
+        self.pruned.append(pack_id)
+        return 0
 
 
 class FakeFetcher:
@@ -148,7 +153,7 @@ class PublishTests(unittest.TestCase):
         self.hashes = FakeHashes()
         self.url_cache: dict[str, str] = {}
 
-    def publish(self, instances, *, now=T_NOW, in_use=lambda p: False, lookup=None) -> list[str]:
+    def publish(self, instances, *, now=T_NOW, lookup=None) -> list[str]:
         def no_lookup(sha1s):
             return {}
 
@@ -158,7 +163,6 @@ class PublishTests(unittest.TestCase):
             self.hashes,
             discover_sources=lambda cfg: list(instances),
             now=lambda: now,
-            in_use=in_use,
             lookup=lookup or no_lookup,
             url_cache=self.url_cache,
         )
@@ -209,14 +213,22 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(defn.skipped, [])
         self.assertEqual(defn.source_modified, OLD)
 
-    def test_in_use_instance_is_skipped(self) -> None:
+    def test_instance_being_played_is_published(self) -> None:
         game = make_game_dir(self.root / "inst" / "busy", {"config/a.json": b"{}"})
         inst = make_instance(game, "Busy Pack")
 
-        published = self.publish([inst], in_use=lambda p: p == game)
+        published = self.publish([inst])
 
-        self.assertEqual(published, [])
-        self.assertEqual(self.store.published, [])
+        self.assertEqual(published, [inst.pack_id])
+        self.assertEqual(len(self.store.published), 1)
+
+    def test_publish_prunes_old_revisions_of_that_pack(self) -> None:
+        game = make_game_dir(self.root / "inst" / "fresh", {"config/a.json": b"{}"})
+        inst = make_instance(game, "Fresh Pack")
+
+        self.publish([inst], now=T_NOW)
+
+        self.assertEqual(self.store.pruned, [inst.pack_id])
 
     def test_recently_modified_instance_is_skipped(self) -> None:
         game = make_game_dir(self.root / "inst" / "editing", {"config/a.json": b"{}"}, mtime=T_NOW - 5)
@@ -295,6 +307,73 @@ class PublishTests(unittest.TestCase):
 
         self.assertEqual(published, [inst.pack_id])
         self.assertEqual(self.store.latest(inst.pack_id).source_modified, later)
+
+
+class RepublishLimitTests(unittest.TestCase):
+    """MIN_REPUBLISH_SECONDS: a pack that already has a definition waits 10 minutes between publishes."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.cfg = Config(sync_dir=self.root / "sync", host="sam", data_dir=self.root / "data")
+        self.store = FakeStore()
+        self.hashes = FakeHashes()
+        self.url_cache: dict[str, str] = {}
+
+    def publish(self, inst, *, now: float) -> list[str]:
+        return sync.publish_once(
+            self.cfg,
+            self.store,
+            self.hashes,
+            discover_sources=lambda cfg: [inst],
+            now=lambda: now,
+            lookup=lambda sha1s: {},
+            url_cache=self.url_cache,
+        )
+
+    @staticmethod
+    def change(game: Path, data: bytes) -> None:
+        (game / "config" / "a.json").write_bytes(data)
+        os.utime(game / "config" / "a.json", (OLD, OLD))
+
+    def test_second_publish_within_limit_is_blocked(self) -> None:
+        game = make_game_dir(self.root / "inst" / "building", {"config/a.json": b"{}"})
+        inst = make_instance(game, "Building Pack")
+        self.assertEqual(self.publish(inst, now=T_NOW), [inst.pack_id])
+
+        self.change(game, b'{"v": 2}')
+
+        self.assertEqual(self.publish(inst, now=T_NOW + sync.MIN_REPUBLISH_SECONDS - 1), [])
+        self.assertEqual(len(self.store.published), 1)
+
+    def test_publish_allowed_again_once_limit_has_passed(self) -> None:
+        game = make_game_dir(self.root / "inst" / "building", {"config/a.json": b"{}"})
+        inst = make_instance(game, "Building Pack")
+        self.publish(inst, now=T_NOW)
+
+        self.change(game, b'{"v": 2}')
+
+        self.assertEqual(self.publish(inst, now=T_NOW + sync.MIN_REPUBLISH_SECONDS), [inst.pack_id])
+        self.assertEqual(len(self.store.published), 2)
+
+    def test_new_pack_is_not_rate_limited(self) -> None:
+        first_game = make_game_dir(self.root / "inst" / "one", {"config/a.json": b"1"})
+        second_game = make_game_dir(self.root / "inst" / "two", {"config/a.json": b"2"})
+        first = make_instance(first_game, "One Pack")
+        second = make_instance(second_game, "Two Pack")
+        self.publish(first, now=T_NOW)
+
+        # A different pack with no definition yet goes out right away.
+        self.assertEqual(self.publish(second, now=T_NOW + 1), [second.pack_id])
+
+    def test_unparseable_revision_is_not_rate_limited(self) -> None:
+        game = make_game_dir(self.root / "inst" / "odd", {"config/a.json": b"{}"})
+        inst = make_instance(game, "Odd Pack")
+        self.store.defs[inst.pack_id] = [make_defn(inst.pack_id, "not-a-time-sam")]
+
+        self.assertIsNone(sync.revision_time("not-a-time-sam"))
+        self.assertEqual(self.publish(inst, now=T_NOW), [inst.pack_id])
 
 
 class StubBase(unittest.TestCase):

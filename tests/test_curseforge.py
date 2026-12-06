@@ -389,7 +389,6 @@ class PublishCurseForgeTests(unittest.TestCase):
             self.hashes,
             discover_sources=lambda c: [self.inst],
             now=lambda: self.now,
-            in_use=lambda p: False,
             lookup=lambda sha1s: {},
             cf_lookup=cf_lookup,
             url_cache={},
