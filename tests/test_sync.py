@@ -1,22 +1,36 @@
-"""Tests for sync.publish_once / install_once using fakes (no network, temp dirs)."""
+"""Tests for sync.publish_once, sync.stubs_once and sync.fetch_pack.
+
+Only the Store is faked for publishing; stubs and fetches use a real Store and real Prism
+files in temp dirs. modpack_sync.sync.paths is patched; nothing touches the home dir or the
+network.
+"""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from modpack_sync import sync
+from modpack_sync import prism, sync
 from modpack_sync.config import Config
 from modpack_sync.download import FetchError
-from modpack_sync.model import KnownFile, Loader, PackDefinition, SourceInstance
+from modpack_sync.model import FileEntry, KnownFile, Loader, PackDefinition, SourceInstance
 from modpack_sync.resolve import ResolveError
+from modpack_sync.store import Store
 
 T_NOW = 1_800_000_000.0  # fixed "current" time for the fakes
 OLD = T_NOW - 3600  # files last touched an hour ago (not "recent")
+DAY = 86400
+GIB = 1024**3
+PLENTY_OF_DISK = lambda p: 100 * GIB  # noqa: E731
+
+
+def sha1(data: bytes) -> str:
+    return hashlib.sha1(data).hexdigest()
 
 
 class FakeHashes:
@@ -25,11 +39,10 @@ class FakeHashes:
 
 
 class FakeStore:
-    """In-memory stand-in for modpack_sync.store.Store."""
+    """In-memory stand-in for modpack_sync.store.Store (publish validation only)."""
 
     def __init__(self) -> None:
         self.defs: dict[str, list[PackDefinition]] = {}
-        self.blobs: dict[str, Path] = {}
         self.published: list[PackDefinition] = []
 
     def latest(self, pack_id: str) -> PackDefinition | None:
@@ -39,26 +52,35 @@ class FakeStore:
     def latest_all(self) -> dict[str, PackDefinition]:
         return {pid: self.latest(pid) for pid in self.defs if self.defs[pid]}
 
-    def put_blob(self, sha1: str, src: Path) -> None:
-        self.blobs.setdefault(sha1, Path(src))
-
-    def has_blob(self, sha1: str) -> bool:
-        return sha1 in self.blobs
-
     def publish(self, defn: PackDefinition) -> Path:
         for entry in defn.files:
-            if entry.is_blob and not self.has_blob(entry.sha1):
-                raise ValueError("missing blob")
+            if (entry.url is None) == (entry.data is None):
+                raise ValueError("needs exactly one of url / data")
         self.defs.setdefault(defn.pack_id, []).append(defn)
         self.published.append(defn)
         return Path(f"packs/{defn.pack_id}/{defn.revision}.json")
 
 
 class FakeFetcher:
-    """Stand-in for download.Fetcher; prism.install is mocked so fetch is never really called."""
+    """Stand-in for download.Fetcher: serves known bytes into a cache dir, like the real one."""
 
-    def fetch(self, entry) -> Path:
-        raise AssertionError("fetch should not be called directly in these tests")
+    def __init__(self, cache_dir: Path, contents: dict[str, bytes], fail: Exception | None = None):
+        self.cache_dir = Path(cache_dir)
+        self.contents = contents  # sha1 -> bytes
+        self.fail = fail
+        self.fetched: list[str] = []
+
+    def cache_path(self, sha: str) -> Path:
+        return self.cache_dir / sha[:2] / sha
+
+    def fetch(self, entry: FileEntry) -> Path:
+        self.fetched.append(entry.path)
+        if self.fail is not None:
+            raise self.fail
+        dest = self.cache_path(entry.sha1)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(self.contents[entry.sha1])
+        return dest
 
 
 def make_game_dir(root: Path, files: dict[str, bytes], mtime: float = OLD) -> Path:
@@ -83,17 +105,47 @@ def make_instance(game: Path, name: str, launcher: str = "modrinth") -> SourceIn
     )
 
 
+def make_defn(
+    pack_id: str,
+    revision: str = "20261205T230000Z-alex",
+    *,
+    name: str | None = None,
+    source_modified: float | None = OLD,
+    files: list[FileEntry] | None = None,
+    minecraft: str = "1.21.1",
+) -> PackDefinition:
+    return PackDefinition(
+        pack_id=pack_id,
+        name=name or pack_id.title(),
+        revision=revision,
+        origin_host="alex",
+        origin_launcher="modrinth",
+        minecraft=minecraft,
+        loader=Loader("neoforge", "21.1.267"),
+        files=files or [],
+        source_modified=source_modified,
+    )
+
+
+def snapshot(root: Path) -> dict:
+    out: dict = {}
+    if not root.exists():
+        return out
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        out[rel] = "<dir>" if p.is_dir() else p.read_bytes()
+    return out
+
+
 class PublishTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.cfg = Config(sync_dir=self.root / "sync", host="sam", data_dir=self.root / "data")
         self.store = FakeStore()
         self.hashes = FakeHashes()
         self.url_cache: dict[str, str] = {}
-
-    def tearDown(self) -> None:
-        self._tmp.cleanup()
 
     def publish(self, instances, *, now=T_NOW, in_use=lambda p: False, lookup=None) -> list[str]:
         def no_lookup(sha1s):
@@ -139,6 +191,21 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(latest.origin_host, "sam")
         self.assertEqual(latest.origin_launcher, "modrinth")
 
+    def test_definition_embeds_small_files_and_records_skips(self) -> None:
+        game = make_game_dir(
+            self.root / "inst" / "mix",
+            {"config/a.json": b'{"a": 1}', "mods/unknown.jar": b"jar with no public url"},
+            mtime=OLD,
+        )
+        self.publish([make_instance(game, "Mix Pack")], now=T_NOW)
+
+        defn = self.store.latest("mix-pack")
+        by_path = {f.path: f for f in defn.files}
+        self.assertEqual(by_path["config/a.json"].inline_bytes(), b'{"a": 1}')
+        self.assertNotIn("mods/unknown.jar", by_path)
+        self.assertEqual(defn.skipped, ["mods/unknown.jar"])
+        self.assertEqual(defn.source_modified, OLD)
+
     def test_in_use_instance_is_skipped(self) -> None:
         game = make_game_dir(self.root / "inst" / "busy", {"config/a.json": b"{}"})
         inst = make_instance(game, "Busy Pack")
@@ -160,7 +227,7 @@ class PublishTests(unittest.TestCase):
     def test_resolve_error_on_one_pack_does_not_stop_others(self) -> None:
         bad_game = make_game_dir(self.root / "inst" / "aaa", {"mods/bad.jar": b"bad jar"})
         good_game = make_game_dir(self.root / "inst" / "zzz", {"config/a.json": b"{}"})
-        bad_sha1 = hashlib.sha1(b"bad jar").hexdigest()
+        bad_sha1 = sha1(b"bad jar")
 
         def lookup(sha1s):
             if bad_sha1 in sha1s:
@@ -186,123 +253,252 @@ class PublishTests(unittest.TestCase):
 
         self.assertEqual(published, ["same-pack"])
         defn = self.store.latest("same-pack")
-        self.assertEqual(defn.files[0].sha1, hashlib.sha1(b"new").hexdigest())
+        by_path = {f.path: f for f in defn.files}
+        self.assertEqual(by_path["config/a.json"].inline_bytes(), b"new")
         self.assertEqual(defn.origin_launcher, "curseforge")
 
     def test_known_urls_are_kept_without_lookup(self) -> None:
         game = make_game_dir(self.root / "inst" / "cf", {"mods/x.jar": b"jar bytes"})
         inst = make_instance(game, "CF Pack", "curseforge")
         inst.known_files = {
-            "x.jar": KnownFile(url="https://example.invalid/x.jar", sha1=hashlib.sha1(b"jar bytes").hexdigest())
+            "x.jar": KnownFile(url="https://example.invalid/x.jar", sha1=sha1(b"jar bytes"))
         }
         self.publish([inst])
 
-        entry = self.store.latest("cf-pack").files[0]
+        defn = self.store.latest("cf-pack")
+        entry = defn.files[0]
         self.assertEqual(entry.url, "https://example.invalid/x.jar")
-        self.assertFalse(entry.is_blob)
+        self.assertFalse(entry.is_inline)
+        self.assertEqual(defn.skipped, [])
+
+    def test_undated_definition_is_republished_even_if_content_matches(self) -> None:
+        game = make_game_dir(self.root / "inst" / "legacy", {"config/a.json": b"{}"})
+        inst = make_instance(game, "Legacy Pack")
+        self.publish([inst], now=T_NOW)
+        self.store.latest("legacy-pack").source_modified = None
+
+        published = self.publish([inst], now=T_NOW + 3600)
+
+        self.assertEqual(published, ["legacy-pack"])
+        self.assertEqual(self.store.latest("legacy-pack").source_modified, OLD)
+
+    def test_republished_after_refresh_interval_even_if_content_matches(self) -> None:
+        game = make_game_dir(self.root / "inst" / "long", {"config/a.json": b"{}"})
+        inst = make_instance(game, "Long Pack")
+        self.publish([inst], now=T_NOW)
+
+        later = OLD + sync.REFRESH_SECONDS
+        os.utime(game / "config" / "a.json", (later, later))
+        published = self.publish([inst], now=later + 3600)
+
+        self.assertEqual(published, ["long-pack"])
+        self.assertEqual(self.store.latest("long-pack").source_modified, later)
 
 
-class InstallTests(unittest.TestCase):
+class StubBase(unittest.TestCase):
+    """Real Store and Prism files under temp dirs; only modpack_sync.sync.paths is patched."""
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name)
-        self.store = FakeStore()
-        self.cfg = Config(sync_dir=self.root / "sync", host="sam", data_dir=self.root / "data")
-        self.fetcher = FakeFetcher()  # prism.install is mocked; the fetcher is only passed through
-
-        self.patcher_prism = patch("modpack_sync.sync.prism")
-        self.patcher_paths = patch("modpack_sync.sync.paths")
-        self.mock_prism = self.patcher_prism.start()
-        self.mock_paths = self.patcher_paths.start()
-        self.addCleanup(self.patcher_prism.stop)
-        self.addCleanup(self.patcher_paths.stop)
         self.addCleanup(self._tmp.cleanup)
-
-        self.prism_root = self.root / "prism"
-        self.instances = self.root / "prism" / "instances"
-        self.mock_paths.prism_dirs.return_value = [self.prism_root]
-        self.mock_paths.prism_instances_dir.return_value = self.instances
-        self.mock_prism.installed_revision.return_value = None
-        self.mock_prism.instance_dir.side_effect = lambda d, pid: Path(d) / f"msync-{pid}"
-
-    def add_pack(self, pack_id: str) -> PackDefinition:
-        defn = PackDefinition(
-            pack_id=pack_id,
-            name=pack_id.title(),
-            revision="20261205T230000Z-alex",
-            origin_host="alex",
-            origin_launcher="modrinth",
-            minecraft="1.21.1",
-            loader=Loader("neoforge", "21.1.267"),
-            files=[],
+        self.root = Path(self._tmp.name)
+        self.cfg = Config(
+            sync_dir=self.root / "sync", host="sam", data_dir=self.root / "data",
+            install_max_age_days=30, min_free_gb=15,
         )
-        self.store.defs.setdefault(pack_id, []).append(defn)
+        self.store = Store(self.cfg.sync_dir)
+
+        patcher = patch("modpack_sync.sync.paths")
+        self.mock_paths = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.prism_root = self.root / "prism"
+        self.instances = self.prism_root / "instances"
+        self.mock_paths.prism_dirs.return_value = [self.prism_root]
+        self.mock_paths.prism_instances_dir.side_effect = lambda d: Path(d) / "instances"
+        self.mock_paths.cache_dir.return_value = self.root / "cache"
+
+    def publish(self, defn: PackDefinition) -> PackDefinition:
+        self.store.publish(defn)
         return defn
 
-    def install(self, *, local=frozenset(), in_use=lambda p: False, install_own=False) -> list[str]:
-        self.cfg.install_own_packs = install_own
-        return sync.install_once(
-            self.cfg, self.store, self.fetcher, local_pack_ids=set(local), in_use=in_use
-        )
+    def instance(self, pack_id: str) -> Path:
+        return prism.instance_dir(self.instances, pack_id)
 
-    def test_own_packs_are_skipped(self) -> None:
-        self.add_pack("mine")
-        self.add_pack("theirs")
 
-        installed = self.install(local={"mine"})
+class StubsOnceTests(StubBase):
+    def stubs(self, *, local=frozenset()) -> list[str]:
+        return sync.stubs_once(self.cfg, self.store, local_pack_ids=set(local), now=lambda: T_NOW)
 
-        self.assertEqual(installed, ["theirs"])
-        installed_ids = [c.args[0].pack_id for c in self.mock_prism.install.call_args_list]
-        self.assertEqual(installed_ids, ["theirs"])
+    def test_only_recently_edited_packs_get_placeholders(self) -> None:
+        self.publish(make_defn("recent", "20261205T230000Z-alex", source_modified=T_NOW - DAY))
+        self.publish(make_defn("old", "20261205T230000Z-alex", source_modified=T_NOW - 60 * DAY))
+        self.publish(make_defn("undated", "20261205T230000Z-alex", source_modified=None))
 
-    def test_own_packs_installed_when_enabled(self) -> None:
-        self.add_pack("mine")
-        self.add_pack("theirs")
+        created = self.stubs()
 
-        installed = self.install(local={"mine"}, install_own=True)
+        self.assertEqual(created, ["recent"])
+        self.assertTrue((self.instance("recent") / "instance.cfg").is_file())
+        self.assertFalse(self.instance("old").exists())
+        self.assertFalse(self.instance("undated").exists())
 
-        self.assertEqual(sorted(installed), ["mine", "theirs"])
+    def test_placeholder_downloads_nothing_and_has_prelaunch_command(self) -> None:
+        self.publish(make_defn("recent", source_modified=T_NOW - DAY))
 
-    def test_up_to_date_pack_is_skipped(self) -> None:
-        defn = self.add_pack("fresh")
-        self.mock_prism.installed_revision.return_value = defn.revision
+        self.stubs()
 
-        installed = self.install()
+        inst = self.instance("recent")
+        self.assertEqual(sorted(p.name for p in inst.iterdir()), ["instance.cfg", "mmc-pack.json"])
+        cfg = (inst / "instance.cfg").read_text(encoding="utf-8")
+        self.assertIn("OverrideCommands=true", cfg)
+        self.assertIn("PreLaunchCommand=", cfg)
+        self.assertIn("fetch", cfg)
 
-        self.assertEqual(installed, [])
-        self.mock_prism.install.assert_not_called()
+    def test_second_pass_creates_nothing_new(self) -> None:
+        self.publish(make_defn("recent", source_modified=T_NOW - DAY))
+        self.assertEqual(self.stubs(), ["recent"])
+        self.assertEqual(self.stubs(), [])
 
-    def test_outdated_pack_is_installed(self) -> None:
-        self.add_pack("fresh")
-        self.mock_prism.installed_revision.return_value = "20200101T000000Z-old"
+    def test_age_zero_means_no_age_limit(self) -> None:
+        self.cfg.install_max_age_days = 0
+        self.publish(make_defn("recent", source_modified=T_NOW - DAY))
+        self.publish(make_defn("old", source_modified=T_NOW - 400 * DAY))
+        self.publish(make_defn("undated", source_modified=None))
 
-        installed = self.install()
+        self.assertEqual(sorted(self.stubs()), ["old", "recent", "undated"])
 
-        self.assertEqual(installed, ["fresh"])
-        self.mock_prism.install.assert_called_once()
+    def test_existing_instance_is_refreshed_even_when_old(self) -> None:
+        prism.write_stub(make_defn("kept", "20261205T230000Z-alex", name="Old Name"),
+                         self.instances, "old-command")
+        self.publish(make_defn("kept", "20261206T000000Z-alex", name="New Name",
+                               source_modified=T_NOW - 90 * DAY))
 
-    def test_in_use_instance_is_skipped(self) -> None:
-        self.add_pack("busy")
+        created = self.stubs()
 
-        installed = self.install(in_use=lambda p: Path(p).name == "msync-busy")
+        self.assertEqual(created, [])  # refreshed, not newly added
+        cfg = (self.instance("kept") / "instance.cfg").read_text(encoding="utf-8")
+        self.assertIn("name=New Name\n", cfg)
+        self.assertNotIn("old-command", cfg)
 
-        self.assertEqual(installed, [])
-        self.mock_prism.install.assert_not_called()
+    def test_own_packs_are_not_stubbed(self) -> None:
+        self.publish(make_defn("mine", source_modified=T_NOW - DAY))
+        self.publish(make_defn("theirs", source_modified=T_NOW - DAY))
 
-    def test_fetch_error_does_not_stop_other_packs(self) -> None:
-        self.add_pack("aaa-bad")
-        self.add_pack("bbb-good")
+        created = self.stubs(local={"mine"})
 
-        def fake_install(defn, instances_dir, fetch):
-            if defn.pack_id == "aaa-bad":
-                raise FetchError("download failed")
+        self.assertEqual(created, ["theirs"])
+        self.assertFalse(self.instance("mine").exists())
 
-        self.mock_prism.install.side_effect = fake_install
+    def test_own_packs_are_stubbed_when_enabled(self) -> None:
+        self.cfg.install_own_packs = True
+        self.publish(make_defn("mine", source_modified=T_NOW - DAY))
+        self.publish(make_defn("theirs", source_modified=T_NOW - DAY))
 
-        installed = self.install()
+        self.assertEqual(sorted(self.stubs(local={"mine"})), ["mine", "theirs"])
 
-        self.assertEqual(installed, ["bbb-good"])
-        self.assertEqual(self.mock_prism.install.call_count, 2)
+
+class FetchPackTests(StubBase):
+    FILES = {"config/a.json": b'{"a": 1}', "config/b.txt": b"plain text\n"}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.contents = {sha1(data): data for data in self.FILES.values()}
+        self.entries = [
+            FileEntry(path, sha1(data), len(data), f"https://cdn.invalid/{sha1(data)}")
+            for path, data in self.FILES.items()
+        ]
+        self.revision = "20261205T230000Z-alex"
+        self.defn = self.publish(make_defn(
+            "fresh", self.revision, source_modified=T_NOW - DAY, files=self.entries,
+        ))
+        self.fetcher = FakeFetcher(self.root / "cache", self.contents)
+
+    def stub(self) -> None:
+        self.assertEqual(sync.stubs_once(self.cfg, self.store, local_pack_ids=set(), now=lambda: T_NOW),
+                         ["fresh"])
+
+    def fetch(self, fetcher=None, disk_free=PLENTY_OF_DISK) -> str:
+        return sync.fetch_pack(self.cfg, "fresh", fetcher=fetcher or self.fetcher, disk_free=disk_free)
+
+    def test_fetch_installs_files_and_records_revision(self) -> None:
+        self.stub()
+
+        summary = self.fetch()
+
+        self.assertIn(self.revision, summary)
+        self.assertEqual(prism.installed_revision(self.instances, "fresh"), self.revision)
+        game = prism.game_dir(self.instance("fresh"))
+        for path, data in self.FILES.items():
+            self.assertEqual((game / path).read_bytes(), data)
+        self.assertEqual(sorted(self.fetcher.fetched), sorted(self.FILES))
+        # The cache only stages the install; nothing is left behind.
+        for sha in self.contents:
+            self.assertFalse(self.fetcher.cache_path(sha).exists())
+
+    def test_install_keeps_the_prelaunch_setting_of_the_placeholder(self) -> None:
+        self.stub()
+        self.fetch()
+        cfg = (self.instance("fresh") / "instance.cfg").read_text(encoding="utf-8")
+        self.assertIn("OverrideCommands=true", cfg)
+        self.assertIn("PreLaunchCommand=", cfg)
+
+    def test_up_to_date_pack_returns_without_fetching(self) -> None:
+        self.stub()
+        self.fetch()
+
+        second = FakeFetcher(self.root / "cache", self.contents)
+        summary = self.fetch(fetcher=second)
+
+        self.assertIn("up to date", summary)
+        self.assertEqual(second.fetched, [])
+
+    def test_low_disk_raises_and_changes_nothing(self) -> None:
+        self.stub()
+        before = snapshot(self.instance("fresh"))
+
+        with self.assertRaises(sync.FetchFailed) as ctx:
+            self.fetch(disk_free=lambda p: 10 * GIB)
+
+        self.assertIn("not enough disk space", str(ctx.exception))
+        self.assertEqual(self.fetcher.fetched, [])
+        self.assertEqual(snapshot(self.instance("fresh")), before)
+        self.assertIsNone(prism.installed_revision(self.instances, "fresh"))
+
+    def test_disk_check_keeps_min_free_gb_after_the_download(self) -> None:
+        self.stub()
+        needed = sum(e.size for e in self.entries)
+        self.fetch(disk_free=lambda p: self.cfg.min_free_gb * GIB + needed)
+        self.assertEqual(prism.installed_revision(self.instances, "fresh"), self.revision)
+
+    def test_missing_definition_with_nothing_installed_raises(self) -> None:
+        ghost = make_defn("ghost", source_modified=T_NOW - DAY)
+        prism.write_stub(ghost, self.instances, "fetch-cmd")  # placeholder, but no definition
+        with self.assertRaises(sync.FetchFailed):
+            sync.fetch_pack(self.cfg, "ghost", fetcher=self.fetcher, disk_free=PLENTY_OF_DISK)
+        self.assertIsNone(prism.installed_revision(self.instances, "ghost"))
+
+    def test_missing_definition_plays_what_is_installed(self) -> None:
+        self.stub()
+        self.fetch()
+        (self.store.packs_dir / "fresh" / f"{self.revision}.json").unlink()
+
+        summary = self.fetch(fetcher=FakeFetcher(self.root / "cache", self.contents))
+
+        self.assertIn("playing installed", summary)
+
+    def test_no_instance_raises(self) -> None:
+        with self.assertRaises(sync.FetchFailed):
+            self.fetch()
+        self.assertEqual(self.fetcher.fetched, [])
+
+    def test_download_failure_raises_and_leaves_no_instance_state(self) -> None:
+        self.stub()
+        failing = FakeFetcher(self.root / "cache", self.contents, fail=FetchError("network down"))
+
+        with self.assertRaises(sync.FetchFailed) as ctx:
+            self.fetch(fetcher=failing)
+
+        self.assertIn("download failed", str(ctx.exception))
+        self.assertIsNone(prism.installed_revision(self.instances, "fresh"))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""The shared sync folder: packs/<pack_id>/<revision>.json and blobs/<sha1[:2]>/<sha1>.
+"""The shared sync folder: packs/<pack_id>/<revision>.json (definitions only, never mod files).
 
 Files are written once and never edited. All writes go to a temp file in the destination
 directory and are then moved into place with os.replace.
@@ -6,7 +6,6 @@ directory and are then moved into place with os.replace.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -19,9 +18,6 @@ from typing import IO
 from modpack_sync.model import PackDefinition
 
 log = logging.getLogger(__name__)
-
-_CHUNK = 1 << 20
-
 
 def _ignored(name: str) -> bool:
     """Hidden/temp files and Syncthing conflict copies are never definitions."""
@@ -51,7 +47,6 @@ class Store:
     def __init__(self, sync_dir: Path):
         self.sync_dir = Path(sync_dir)
         self.packs_dir = self.sync_dir / "packs"
-        self.blobs_dir = self.sync_dir / "blobs"
 
     # -- definitions -------------------------------------------------------
 
@@ -99,33 +94,11 @@ class Store:
 
     def publish(self, defn: PackDefinition) -> Path:
         for entry in defn.files:
-            if entry.is_blob and not self.has_blob(entry.sha1):
-                raise ValueError(f"blob for {entry.path} ({entry.sha1}) is not in the store")
+            if (entry.url is None) == (entry.data is None):
+                raise ValueError(f"{entry.path} needs exactly one of url / embedded data")
         dest = self.packs_dir / defn.pack_id / f"{defn.revision}.json"
         if dest.exists():
             raise FileExistsError(f"revision already published: {dest}")
         with _atomic(dest) as out:
             out.write(defn.dumps().encode("utf-8"))
         return dest
-
-    # -- blobs -------------------------------------------------------------
-
-    def blob_path(self, sha1: str) -> Path:
-        return self.blobs_dir / sha1[:2] / sha1
-
-    def has_blob(self, sha1: str) -> bool:
-        return self.blob_path(sha1).is_file()
-
-    def put_blob(self, sha1: str, src: Path) -> None:
-        """Copy `src` into the store as blob `sha1`. Verifies the bytes while copying."""
-        dest = self.blob_path(sha1)
-        if dest.exists():
-            return
-        hasher = hashlib.sha1()
-        with Path(src).open("rb") as f, _atomic(dest) as out:
-            while chunk := f.read(_CHUNK):
-                hasher.update(chunk)
-                out.write(chunk)
-            actual = hasher.hexdigest()
-            if actual != sha1.lower():
-                raise ValueError(f"sha1 mismatch for {src}: expected {sha1}, got {actual}")

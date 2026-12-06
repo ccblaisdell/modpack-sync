@@ -1,4 +1,4 @@
-"""Map each file of a LocalPack to a download URL, or mark it as a blob (see DESIGN.md)."""
+"""Map each file of a LocalPack to a download URL, embed it, or leave it out (see DESIGN.md)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,10 @@ class ResolveError(Exception):
     """Network or API failure while resolving; the caller retries on the next poll."""
 
 
-MAX_BLOB_NON_MOD = 100 * 1024 * 1024
+# Small files without a URL (configs, scripts) are embedded in the definition, within limits.
+# Jars/zips without a URL are never embedded: they are left out (see DESIGN.md).
+MAX_EMBED_FILE = 256 * 1024
+MAX_EMBED_TOTAL = 2 * 1024 * 1024
 USER_AGENT = "modpack-sync/0.1"
 MODRINTH_VERSION_FILES_URL = "https://api.modrinth.com/v2/version_files"
 _BATCH_SIZE = 500
@@ -82,20 +85,20 @@ def _is_lookup_candidate(path: str) -> bool:
     return path.lower().endswith(_LOOKUP_SUFFIXES)
 
 
-def _is_mod(path: str) -> bool:
-    return path.lower().startswith("mods/")
-
-
 def resolve(
     pack: LocalPack,
     lookup: Lookup = modrinth_lookup_sha1,
     cache: dict[str, str] | None = None,
-) -> list[FileEntry]:
-    """Turn a LocalPack's files into FileEntries (url set, or None for blobs).
+) -> tuple[list[FileEntry], list[str]]:
+    """Turn a LocalPack's files into FileEntries. Returns (entries, skipped paths).
 
-    Files that already carry a url keep it. Unresolved .jar/.zip files are looked up by
-    sha1 (sha1s already in `cache` are not looked up again; hits are added to `cache`).
-    Everything else becomes a blob. Blobs over MAX_BLOB_NON_MOD outside mods/ are dropped.
+    * Files that already carry a url keep it.
+    * Unresolved .jar/.zip files are looked up on Modrinth by sha1 (sha1s already in
+      `cache` are not looked up again; hits are added to `cache`). Still unresolved ones
+      are skipped: mod files are never synced themselves.
+    * Other files are embedded in the definition if each is <= MAX_EMBED_FILE and the
+      running total stays <= MAX_EMBED_TOTAL (smallest first); the rest are skipped.
+
     A failing `lookup` raises its exception (ResolveError) to the caller.
     """
     if cache is None:
@@ -116,21 +119,31 @@ def resolve(
                 cache[sha1] = url
 
     entries: list[FileEntry] = []
+    skipped: list[str] = []
+    embeddable = []
     for f in pack.files:
-        if f.url:
-            entries.append(FileEntry(f.path, f.sha1, f.size, f.url))
-            continue
-        url = cache.get(f.sha1) if _is_lookup_candidate(f.path) else None
+        url = f.url or (cache.get(f.sha1) if _is_lookup_candidate(f.path) else None)
         if url:
             entries.append(FileEntry(f.path, f.sha1, f.size, url))
+        elif _is_lookup_candidate(f.path) or f.size > MAX_EMBED_FILE:
+            skipped.append(f.path)
+        else:
+            embeddable.append(f)
+
+    total = 0
+    for f in sorted(embeddable, key=lambda f: (f.size, f.path)):
+        if total + f.size > MAX_EMBED_TOTAL:
+            skipped.append(f.path)
             continue
-        if not _is_mod(f.path) and f.size > MAX_BLOB_NON_MOD:
-            log.warning(
-                "skipping %s: %d bytes is over the %d byte blob limit outside mods/",
-                f.path,
-                f.size,
-                MAX_BLOB_NON_MOD,
-            )
-            continue
-        entries.append(FileEntry(f.path, f.sha1, f.size, None))
-    return entries
+        raw = f.abs_path.read_bytes()
+        entries.append(FileEntry.embed(f.path, f.sha1, raw))
+        total += len(raw)
+
+    if skipped:
+        jars = [p for p in skipped if _is_lookup_candidate(p)]
+        log.warning(
+            "%s: leaving out %d file(s) with no public download (%d jar/zip), e.g. %s",
+            pack.pack_id, len(skipped), len(jars), ", ".join(sorted(skipped)[:3]),
+        )
+    entries.sort(key=lambda e: e.path)
+    return entries, sorted(skipped)

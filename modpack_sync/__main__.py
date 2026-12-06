@@ -50,15 +50,21 @@ def _status() -> int:
         own = " (built here)" if pack_id in local_ids else ""
         line = f"  {pack_id:<30} {defn.name} MC {defn.minecraft} {defn.loader.type}, latest {defn.revision}"
         print(line + own)
+        if defn.skipped:
+            jars = [p for p in defn.skipped if p.lower().endswith((".jar", ".zip"))]
+            print(f"      left out (no public download): {len(defn.skipped)} file(s), {len(jars)} jar/zip"
+                  + (f", e.g. {', '.join(jars[:3])}" if jars else ""))
         for inst_root in prisms:
             instances_dir = paths.prism_instances_dir(inst_root)
             installed = prism.installed_revision(instances_dir, pack_id)
-            if installed is None:
-                state = "not installed"
+            if not prism.instance_dir(instances_dir, pack_id).exists():
+                state = "not in Prism (older than install_max_age_days, or built here)"
+            elif installed is None:
+                state = "in Prism; files download when Play is clicked"
             elif installed == defn.revision:
-                state = "installed, up to date"
+                state = "downloaded, up to date"
             else:
-                state = f"installed {installed}, update pending"
+                state = f"downloaded {installed}; update downloads at next Play"
             print(f"      Prism {instances_dir}: {state}")
     if latest and not prisms:
         print("  (no Prism Launcher found, so nothing is installed)")
@@ -67,9 +73,25 @@ def _status() -> int:
 
 def _once() -> int:
     cfg = load_config()
-    published, installed = sync.run_pass(cfg)
+    published, added = sync.run_pass(cfg)
     print(f"published: {', '.join(published) or 'nothing new'}")
-    print(f"installed: {', '.join(installed) or 'nothing new'}")
+    print(f"added to Prism: {', '.join(added) or 'nothing new'}")
+    return 0
+
+
+def _fetch(pack_id: str) -> int:
+    """Run by Prism's pre-launch command. Non-zero exit makes Prism cancel the launch."""
+    cfg = load_config()
+    sync.setup_logging(paths.data_dir() / "modpack-sync.log")
+    log = logging.getLogger("modpack_sync.fetch")
+    try:
+        summary = sync.fetch_pack(cfg, pack_id)
+    except sync.FetchFailed as e:
+        log.error("fetch failed: %s", e)
+        print(f"modpack-sync: {e}", file=sys.stderr)
+        return 1
+    log.info("fetch: %s", summary)
+    print(f"modpack-sync: {summary}")
     return 0
 
 
@@ -103,7 +125,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("init-config", help="write a commented config.toml if there isn't one")
     sub.add_parser("install-service", help="start modpack-sync automatically at login")
     sub.add_parser("uninstall-service", help="remove the auto-start entry")
+    fetch = sub.add_parser("fetch", help="download a pack's files into its Prism instance (Prism runs this before launch)")
+    fetch.add_argument("pack_id")
     args = parser.parse_args(argv)
+    if args.command == "fetch":
+        return _fetch(args.pack_id)
 
     handlers = {
         "run": _run,

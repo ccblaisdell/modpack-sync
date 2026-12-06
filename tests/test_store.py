@@ -1,6 +1,5 @@
 import hashlib
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,13 +37,6 @@ class StoreTestCase(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def write_blob(self, data: bytes) -> str:
-        src = self.root / "src.bin"
-        src.write_bytes(data)
-        sha = sha1_of(data)
-        self.store.put_blob(sha, src)
-        return sha
-
     def write_rev(self, pack_id, stem, content):
         d = self.store.packs_dir / pack_id
         d.mkdir(parents=True, exist_ok=True)
@@ -57,10 +49,10 @@ class PublishAndLatestTests(StoreTestCase):
         self.assertEqual(self.store.latest_all(), {})
 
     def test_publish_round_trip_via_latest(self):
-        sha = self.write_blob(b"config bytes")
+        raw = b"config bytes"
         defn = definition(files=[
             FileEntry("mods/sodium.jar", "a" * 40, 123, "https://cdn.invalid/sodium.jar"),
-            FileEntry("config/sodium.json", sha, 12, None),
+            FileEntry.embed("config/sodium.json", sha1_of(raw), raw),
         ])
         path = self.store.publish(defn)
         self.assertEqual(path, self.store.packs_dir / "fresh-smooth" / "20261205T230000Z-sam.json")
@@ -68,24 +60,51 @@ class PublishAndLatestTests(StoreTestCase):
         self.assertIsNotNone(got)
         self.assertEqual(got.to_json(), defn.to_json())
         self.assertEqual(got.content_hash, defn.content_hash)
+        by_path = {f.path: f for f in got.files}
+        self.assertEqual(by_path["config/sodium.json"].inline_bytes(), raw)
+        self.assertIsNone(by_path["mods/sodium.jar"].data)
+
+    def test_publish_writes_only_definitions_under_packs(self):
+        raw = b"x"
+        self.store.publish(definition(files=[FileEntry.embed("config/a", sha1_of(raw), raw)]))
+        top = sorted(p.name for p in self.store.sync_dir.iterdir())
+        self.assertEqual(top, ["packs"])
+        self.assertEqual([p.name for p in self.store.packs_dir.rglob("*") if p.is_file()],
+                         ["20261205T230000Z-sam.json"])
 
     def test_publish_refuses_to_overwrite(self):
-        sha = self.write_blob(b"x")
-        defn = definition(files=[FileEntry("config/a", sha, 1, None)])
+        defn = definition()
         self.store.publish(defn)
         with self.assertRaises(FileExistsError):
             self.store.publish(defn)
 
-    def test_publish_requires_blobs_present(self):
+    def test_publish_rejects_entry_with_neither_url_nor_data(self):
         defn = definition(files=[FileEntry("config/a", "c" * 40, 1, None)])
         with self.assertRaises(ValueError):
             self.store.publish(defn)
         self.assertFalse((self.store.packs_dir / "fresh-smooth").exists())
 
-    def test_publish_url_entries_need_no_blob(self):
+    def test_publish_rejects_entry_with_both_url_and_data(self):
+        raw = b"x"
+        entry = FileEntry.embed("config/a", sha1_of(raw), raw)
+        entry.url = "https://cdn.invalid/a"
+        with self.assertRaises(ValueError):
+            self.store.publish(definition(files=[entry]))
+        self.assertFalse((self.store.packs_dir / "fresh-smooth").exists())
+
+    def test_publish_url_entries_need_no_data(self):
         defn = definition(files=[FileEntry("mods/a.jar", "a" * 40, 1, "https://x.invalid/a.jar")])
         self.store.publish(defn)
         self.assertEqual(self.store.latest("fresh-smooth").files[0].url, "https://x.invalid/a.jar")
+
+    def test_source_modified_and_skipped_survive_publish(self):
+        defn = definition()
+        defn.source_modified = 1_800_000_000.5
+        defn.skipped = ["mods/unknown.jar"]
+        self.store.publish(defn)
+        got = self.store.latest("fresh-smooth")
+        self.assertEqual(got.source_modified, 1_800_000_000.5)
+        self.assertEqual(got.skipped, ["mods/unknown.jar"])
 
     def test_latest_picks_lexical_max_revision(self):
         self.store.publish(definition(revision="20261201T000000Z-sam"))
@@ -126,42 +145,11 @@ class PublishAndLatestTests(StoreTestCase):
         self.write_rev("broken", "20261201T000000Z-sam", "{}")
         self.assertEqual(self.store.latest_all(), {})
 
-
-class BlobTests(StoreTestCase):
-    def test_put_blob_stores_content_at_expected_path(self):
-        data = b"hello blob"
-        sha = self.write_blob(data)
-        self.assertTrue(self.store.has_blob(sha))
-        self.assertEqual(self.store.blob_path(sha), self.store.blobs_dir / sha[:2] / sha)
-        self.assertEqual(self.store.blob_path(sha).read_bytes(), data)
-
-    def test_has_blob_false_when_absent(self):
-        self.assertFalse(self.store.has_blob("d" * 40))
-
-    def test_put_blob_hash_mismatch_raises_and_leaves_nothing(self):
-        src = self.root / "src.bin"
-        src.write_bytes(b"actual bytes")
-        wrong = sha1_of(b"other bytes")
-        with self.assertRaises(ValueError):
-            self.store.put_blob(wrong, src)
-        self.assertFalse(self.store.has_blob(wrong))
-        leftovers = [p for p in self.store.blobs_dir.rglob("*") if p.is_file()] if self.store.blobs_dir.exists() else []
-        self.assertEqual(leftovers, [])
-
-    def test_put_blob_is_noop_when_exists(self):
-        sha = self.write_blob(b"first")
-        other = self.root / "other.bin"
-        other.write_bytes(b"different content")
-        self.store.put_blob(sha, other)  # existing blob: no-op, no error
-        self.assertEqual(self.store.blob_path(sha).read_bytes(), b"first")
-
-    def test_publish_after_put_blob_round_trip(self):
-        data = b"sodium config"
-        sha = self.write_blob(data)
-        defn = definition(files=[FileEntry("config/sodium.json", sha, len(data), None)])
-        self.store.publish(defn)
-        self.assertEqual(self.store.latest("fresh-smooth").files[0].sha1, sha)
-        self.assertTrue(os.path.exists(self.store.blob_path(sha)))
+    def test_old_format_definition_is_skipped(self):
+        d = definition().to_json()
+        d["format"] = 1
+        self.write_rev("fresh-smooth", "20261201T000000Z-sam", json.dumps(d))
+        self.assertIsNone(self.store.latest("fresh-smooth"))
 
 
 if __name__ == "__main__":

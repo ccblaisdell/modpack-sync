@@ -1,5 +1,7 @@
+import hashlib
 import io
 import json
+import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
@@ -7,15 +9,27 @@ from unittest import mock
 
 from modpack_sync import resolve
 from modpack_sync.model import LocalFile, LocalPack, Loader
-from modpack_sync.resolve import MAX_BLOB_NON_MOD, ResolveError, modrinth_lookup_sha1, resolve as resolve_pack
+from modpack_sync.resolve import (
+    MAX_EMBED_FILE,
+    MAX_EMBED_TOTAL,
+    ResolveError,
+    modrinth_lookup_sha1,
+    resolve as resolve_pack,
+)
 
 DUMMY = Path("/nonexistent")
 SHA_A = "a" * 40
 SHA_B = "b" * 40
 SHA_C = "c" * 40
+KIB = 1024
+
+
+def sha1(data: bytes) -> str:
+    return hashlib.sha1(data).hexdigest()
 
 
 def local_file(path, sha1, size=10, url=None):
+    """A LocalFile that is never read (for entries that must not be embedded)."""
     return LocalFile(path=path, abs_path=DUMMY / path, sha1=sha1, size=size, url=url)
 
 
@@ -60,43 +74,58 @@ def version_obj(sha1, url, other_sha1="f" * 40):
     }
 
 
-class ResolveTests(unittest.TestCase):
+class ResolveCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "game"
+
+    def on_disk(self, rel: str, data: bytes) -> LocalFile:
+        """A LocalFile backed by a real file, so it can be embedded."""
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return LocalFile(path=rel, abs_path=path, sha1=sha1(data), size=len(data))
+
+
+class ResolveTests(ResolveCase):
     def test_file_with_url_keeps_it_and_is_not_looked_up(self):
         lookup = FakeLookup({})
-        entries = resolve_pack(
+        entries, skipped = resolve_pack(
             pack([local_file("mods/x.jar", SHA_A, url="https://cf.invalid/x.jar")]), lookup
         )
         self.assertEqual(lookup.calls, [])
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0].url, "https://cf.invalid/x.jar")
-        self.assertFalse(entries[0].is_blob)
+        self.assertFalse(entries[0].is_inline)
+        self.assertEqual(skipped, [])
 
-    def test_jar_and_zip_hits_get_urls_misses_become_blobs(self):
+    def test_jar_and_zip_hits_get_urls_unresolved_ones_are_skipped(self):
         lookup = FakeLookup({SHA_A: "https://cdn.invalid/a.jar"})
         files = [
             local_file("mods/a.jar", SHA_A),
             local_file("resourcepacks/b.zip", SHA_B),
-            local_file("config/c.json", SHA_C),
+            self.on_disk("config/c.json", b"{}"),
         ]
-        entries = {e.path: e for e in resolve_pack(pack(files), lookup)}
+        entries, skipped = resolve_pack(pack(files), lookup)
+        by_path = {e.path: e for e in entries}
         self.assertEqual(lookup.calls, [[SHA_A, SHA_B]])
-        self.assertEqual(entries["mods/a.jar"].url, "https://cdn.invalid/a.jar")
-        self.assertIsNone(entries["resourcepacks/b.zip"].url)
-        self.assertIsNone(entries["config/c.json"].url)
+        self.assertEqual(by_path["mods/a.jar"].url, "https://cdn.invalid/a.jar")
+        self.assertNotIn("resourcepacks/b.zip", by_path)
+        self.assertEqual(by_path["config/c.json"].inline_bytes(), b"{}")
+        self.assertEqual(skipped, ["resourcepacks/b.zip"])
 
     def test_cache_prevents_repeat_lookups_and_is_filled_by_hits(self):
         cache = {SHA_A: "https://cache.invalid/a.jar"}
         lookup = FakeLookup({SHA_B: "https://cdn.invalid/b.jar"})
-        entries = {
-            e.path: e
-            for e in resolve_pack(
-                pack([local_file("mods/a.jar", SHA_A), local_file("mods/b.jar", SHA_B)]),
-                lookup,
-                cache,
-            )
-        }
+        entries, _ = resolve_pack(
+            pack([local_file("mods/a.jar", SHA_A), local_file("mods/b.jar", SHA_B)]),
+            lookup,
+            cache,
+        )
+        by_path = {e.path: e for e in entries}
         self.assertEqual(lookup.calls, [[SHA_B]])
-        self.assertEqual(entries["mods/a.jar"].url, "https://cache.invalid/a.jar")
+        self.assertEqual(by_path["mods/a.jar"].url, "https://cache.invalid/a.jar")
         self.assertEqual(cache[SHA_B], "https://cdn.invalid/b.jar")
 
     def test_fully_cached_pack_does_not_call_lookup(self):
@@ -117,32 +146,60 @@ class ResolveTests(unittest.TestCase):
         with self.assertRaises(ResolveError):
             resolve_pack(pack([local_file("mods/a.jar", SHA_A)]), failing)
 
-    def test_huge_blob_outside_mods_is_dropped(self):
-        big = MAX_BLOB_NON_MOD + 1
-        files = [
-            local_file("config/huge.bin", SHA_A, size=big),
-            local_file("config/small.bin", SHA_B, size=MAX_BLOB_NON_MOD),
-        ]
-        entries = resolve_pack(pack(files), FakeLookup({}))
-        self.assertEqual([e.path for e in entries], ["config/small.bin"])
-
-    def test_huge_blob_under_mods_is_kept(self):
-        big = MAX_BLOB_NON_MOD + 1
-        entries = resolve_pack(
-            pack([local_file("mods/huge-unknown.jar", SHA_A, size=big)]), FakeLookup({})
-        )
-        self.assertEqual(len(entries), 1)
-        self.assertTrue(entries[0].is_blob)
-        self.assertEqual(entries[0].size, big)
-
-    def test_huge_file_with_url_outside_mods_is_kept(self):
-        big = MAX_BLOB_NON_MOD + 1
-        entries = resolve_pack(
+    def test_url_file_over_embed_caps_is_kept_with_url(self):
+        big = MAX_EMBED_FILE + 1
+        entries, skipped = resolve_pack(
             pack([local_file("resourcepacks/big.zip", SHA_A, size=big, url="https://x.invalid/b.zip")]),
             FakeLookup({}),
         )
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0].url, "https://x.invalid/b.zip")
+        self.assertEqual(skipped, [])
+
+
+class EmbedTests(ResolveCase):
+    def test_small_file_is_embedded_and_round_trips(self):
+        raw = b'{"fov": 70}\n' * 20
+        entries, skipped = resolve_pack(pack([self.on_disk("config/opts.json", raw)]), FakeLookup({}))
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(entries), 1)
+        entry = entries[0]
+        self.assertTrue(entry.is_inline)
+        self.assertIsNone(entry.url)
+        self.assertEqual(entry.size, len(raw))
+        self.assertEqual(entry.inline_bytes(), raw)
+
+    def test_unresolved_jar_is_skipped_never_embedded(self):
+        jar = self.on_disk("mods/unknown.jar", b"PK small jar bytes")
+        zipped = self.on_disk("resourcepacks/unknown.zip", b"PK zip bytes")
+        entries, skipped = resolve_pack(pack([jar, zipped]), FakeLookup({}))
+        self.assertEqual(entries, [])
+        self.assertEqual(skipped, ["mods/unknown.jar", "resourcepacks/unknown.zip"])
+
+    def test_per_file_cap_is_inclusive(self):
+        at_cap = self.on_disk("config/at-cap.bin", b"x" * MAX_EMBED_FILE)
+        over = LocalFile("config/over.bin", DUMMY / "over.bin", SHA_A, MAX_EMBED_FILE + 1)
+        entries, skipped = resolve_pack(pack([at_cap, over]), FakeLookup({}))
+        self.assertEqual([e.path for e in entries], ["config/at-cap.bin"])
+        self.assertEqual(skipped, ["config/over.bin"])
+
+    def test_total_cap_fills_smallest_first_and_skips_the_rest(self):
+        # Path order would embed config/a0..a7 (exactly the cap) and skip the small file.
+        # Smallest-first embeds the 10-byte file, then a0..a6, and skips a7.
+        files = [self.on_disk(f"config/a{i}.bin", bytes([i]) * MAX_EMBED_FILE) for i in range(8)]
+        files.append(self.on_disk("config/z-small.txt", b"0123456789"))
+        entries, skipped = resolve_pack(pack(files), FakeLookup({}))
+        self.assertEqual(skipped, ["config/a7.bin"])
+        self.assertIn("config/z-small.txt", {e.path for e in entries})
+        embedded_total = sum(len(e.inline_bytes()) for e in entries)
+        self.assertLessEqual(embedded_total, MAX_EMBED_TOTAL)
+        self.assertEqual(len(entries), 8)
+
+    def test_total_cap_is_inclusive(self):
+        files = [self.on_disk(f"config/f{i}.bin", b"y" * MAX_EMBED_FILE) for i in range(8)]
+        entries, skipped = resolve_pack(pack(files), FakeLookup({}))
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(entries), 8)
 
 
 class FakeUrlopen:
