@@ -73,14 +73,32 @@ class PackDefinitionJsonTests(unittest.TestCase):
         self.assertEqual(by_path["mods/sodium.jar"].url, "https://cdn.invalid/sodium.jar")
         self.assertIsNone(by_path["mods/sodium.jar"].data)
 
-    def test_json_has_format_3_and_fields_per_entry_kind(self):
+    def test_json_has_format_4_and_fields_per_entry_kind(self):
         d = definition().to_json()
         self.assertEqual(d["format"], FORMAT)
-        self.assertEqual(FORMAT, 3)
+        self.assertEqual(FORMAT, 4)
         files = {f["path"]: f for f in d["files"]}
         self.assertNotIn("data", files["mods/sodium.jar"])
+        self.assertNotIn("peer", files["mods/sodium.jar"])
         self.assertIsNone(files["config/options.txt"]["url"])
         self.assertIn("data", files["config/options.txt"])
+
+    def test_peer_entry_round_trips_and_serializes_only_when_set(self):
+        defn = definition(files=[
+            FileEntry("mods/hand.jar", "c" * 40, 77, peer=True),
+            FileEntry("mods/sodium.jar", "a" * 40, 123, "https://cdn.invalid/sodium.jar"),
+        ])
+        d = defn.to_json()
+        files = {f["path"]: f for f in d["files"]}
+        self.assertIs(files["mods/hand.jar"]["peer"], True)
+        self.assertIsNone(files["mods/hand.jar"]["url"])
+        self.assertNotIn("peer", files["mods/sodium.jar"])
+        back = PackDefinition.from_json(json.loads(defn.dumps()))
+        by_path = {f.path: f for f in back.files}
+        self.assertTrue(by_path["mods/hand.jar"].peer)
+        self.assertEqual((by_path["mods/hand.jar"].url, by_path["mods/hand.jar"].data), (None, None))
+        self.assertFalse(by_path["mods/sodium.jar"].peer)
+        self.assertEqual(back.to_json(), d)
 
     def test_source_modified_and_skipped_default_when_absent(self):
         d = definition().to_json()
@@ -91,7 +109,7 @@ class PackDefinitionJsonTests(unittest.TestCase):
         self.assertEqual(back.skipped, [])
 
     def test_other_format_is_rejected(self):
-        for old in (1, 2, 4):
+        for old in (1, 2, 3, 5):
             with self.subTest(format=old):
                 d = definition().to_json()
                 d["format"] = old

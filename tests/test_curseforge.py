@@ -285,16 +285,17 @@ class ResolveCurseForgeTests(unittest.TestCase):
     def test_no_cf_lookup_means_unresolved_jars_are_skipped(self) -> None:
         pack = make_pack(self.root, {"mods/hand.jar": b"hand"})
         entries, skipped = resolve.resolve(pack, lookup=FakeLookup())
-        self.assertEqual(entries, [])
-        self.assertEqual(skipped, ["mods/hand.jar"])
+        self.assertEqual([(e.path, e.peer) for e in entries], [("mods/hand.jar", True)])
+        self.assertEqual(skipped, [])
 
     def test_non_jar_files_are_never_sent_to_cf(self) -> None:
         pack = make_pack(self.root, {"config/a.json": b"{}", "mods/hand.jar": b"hand"})
         cf = FakeCfLookup()
         entries, skipped = resolve.resolve(pack, lookup=FakeLookup(), cf_lookup=cf)
         self.assertEqual([s for s, _ in cf.calls[0]], [sha1(b"hand")])
-        self.assertEqual([e.path for e in entries], ["config/a.json"])  # still embedded
-        self.assertEqual(skipped, ["mods/hand.jar"])
+        self.assertEqual([(e.path, e.peer) for e in entries],
+                         [("config/a.json", False), ("mods/hand.jar", True)])  # a.json still embedded
+        self.assertEqual(skipped, [])
 
     def test_no_request_when_nothing_is_unresolved(self) -> None:
         pack = make_pack(self.root, {"mods/x.jar": b"x"}, url_for={"mods/x.jar": "https://a/x.jar"})
@@ -420,8 +421,8 @@ class PublishCurseForgeTests(unittest.TestCase):
             self.publish(api_key=None, cf_lookup=injected)
         real.assert_not_called()
         self.assertEqual(injected.calls, [])
-        self.assertEqual(self.defn().files, [])
-        self.assertEqual(self.defn().skipped, ["mods/hand.jar"])
+        self.assertEqual([(f.path, f.peer) for f in self.defn().files], [("mods/hand.jar", True)])
+        self.assertEqual(self.defn().skipped, [])
 
     def test_curseforge_failure_is_retried_later_not_published(self) -> None:
         injected = FakeCfLookup(error=ResolveError("CurseForge down"))

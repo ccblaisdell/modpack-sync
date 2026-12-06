@@ -17,11 +17,12 @@ Python 3.11+, **standard library only** (no pip installs). Tests use `unittest`
 ```
 Modrinth App / CurseForge App instance                       (PC that built the pack)
    └─ sources.*     scan → LocalPack (files + hashes, mc version, loader)
-        └─ resolve  URL for each mod; embed small configs; leave the rest out
+        └─ resolve  URL for each mod; embed small configs; the rest are peer entries
              └─ store   packs/<pack_id>/<revision>.json   ⇅ Syncthing (definitions only)
 Prism Launcher                                                (every other PC)
    └─ stubs     placeholder instance: instance.cfg + mmc-pack.json + pre-launch command
    └─ Play  →   pre-launch `fetch <pack_id>` → download files, verify sha1 → game starts
+                (peer entries are copied from a PC on the network, see "Peer fetch")
 ```
 
 ## Shared sync folder (`sync_dir`, synced by Syncthing)
@@ -29,17 +30,19 @@ Prism Launcher                                                (every other PC)
 ```
 <sync_dir>/
   packs/<pack_id>/<revision>.json     one PackDefinition, written once, never modified
+  peers/<host>.json                   each PC's address record, rewritten every poll
+  .modpack-sync-token                 shared secret for peer fetches (see "Peer fetch")
 ```
 
 * Files are immutable, so two PCs publishing at once can't conflict.
 * `revision` = `YYYYMMDDTHHMMSSZ-<host>` (UTC). Lexical order = time order. Newest wins.
 * Writes go to a temp name in the same directory, then `os.replace` (atomic).
 
-## PackDefinition JSON (format 3, see `modpack_sync/model.py`)
+## PackDefinition JSON (format 4, see `modpack_sync/model.py`)
 
 ```json
 {
-  "format": 3,
+  "format": 4,
   "pack_id": "sam-1f3a9c2e",
   "name": "Fresh & Smooth",
   "revision": "20261205T230000Z-sam",
@@ -48,16 +51,19 @@ Prism Launcher                                                (every other PC)
   "loader": {"type": "neoforge", "version": "21.1.267"},
   "content_hash": "<sha256 of the scanned instance>",
   "source_modified": 1764975600.0,
-  "skipped": ["mods/hand-added.jar"],
+  "skipped": [],
   "files": [
     {"path": "mods/sodium.jar", "sha1": "...", "size": 123, "url": "https://cdn.modrinth.com/..."},
-    {"path": "config/sodium.json", "sha1": "...", "size": 45, "url": null, "data": "<gzip+base64>"}
+    {"path": "config/sodium.json", "sha1": "...", "size": 45, "url": null, "data": "<gzip+base64>"},
+    {"path": "mods/hand-added.jar", "sha1": "...", "size": 77, "url": null, "peer": true}
   ]
 }
 ```
 
-Each file has exactly one of `url` (downloaded at Play) or `data` (embedded bytes).
-`skipped` lists files that were left out (see below). `source_modified` is the newest file
+Each file has exactly one of `url` (downloaded at Play), `data` (embedded bytes), or
+`"peer": true` (copied at Play from another PC, by sha1; see "Peer fetch"). `peer` is written
+only when true. `skipped` is always empty in format 4 and kept for shape. Format 3 and older
+are ignored. `source_modified` is the newest file
 time in the source instance, meaning when the pack was last edited or played where it was
 built. Paths always use `/`. `loader.type` is one of `vanilla`, `forge`, `neoforge`,
 `fabric`, `quilt`.
@@ -90,7 +96,8 @@ the launcher's own ID for the instance: Modrinth App `instances.id`, or CurseFor
 
 Prism shows each pack as **"name · host"**. Placeholders whose pack no longer exists are
 removed, but only if they were never downloaded (no state file, no `saves/`).
-Format 3 introduced this scheme. Format 1–2 definitions (name-based ids) are ignored.
+Format 3 introduced this scheme. Format 1–2 definitions (name-based ids) are ignored. Format 4
+added peer entries and ignores format 3.
 
 ## Publishing (per source instance, every poll)
 
@@ -111,10 +118,10 @@ Format 3 introduced this scheme. Format 1–2 definitions (name-based ids) are i
      the file's sha1.
    * **Embedded.** Other files of ≤ 256 KiB (configs, scripts) are embedded,
      smallest first, up to 2 MiB per pack.
-   * **Left out**, and listed in `skipped`: jars/zips with no public URL (mods added by
-     hand, CurseForge mods whose authors block third-party downloads), and anything else
-     too big to embed. A strategy for those is an open question; mod files are never
-     synced.
+   * **Peer entry**: jars/zips with no public URL (mods added by hand, CurseForge mods whose
+     authors block third-party downloads), and anything else too big to embed. Only the
+     path, sha1 and size are published. The bytes are fetched at Play from a PC on the
+     network (see "Peer fetch"). Mod files are never synced.
 4. Write the definition.
 
 ## Prism placeholders (every poll; downloads nothing)
@@ -144,7 +151,9 @@ Format 3 introduced this scheme. Format 1–2 definitions (name-based ids) are i
   are changed.
 * Already at the newest revision → exit 0 immediately. Definition missing but files
   present → play what's installed.
-* Download everything first (cache dir, verify sha1). Only then change the instance, using
+* Download everything first (cache dir, verify sha1). Peer entries come from another PC
+  (below). If some can't be had, Play stops with "N file(s) for <pack> are only on <host>:
+  turn <host> on and press Play again". Only then change the instance, using
   the same safety rules as before: game dir `minecraft/`, state file
   `minecraft/.modpack-sync.json` = `{"pack_id", "revision", "files": {path: sha1}}`. Remove
   files the previous revision managed but the new one doesn't, only if they're unmodified.
@@ -180,6 +189,37 @@ Each `Instances/<dir>/minecraftinstance.json`: `name`, `gameVersion`,
 `allowModDistribution`, `installedFile.{downloadUrl, hashes[{type:1 = sha1, value}], fileLength}`.
 The instance dir is the game dir.
 
+## Peer fetch (module `peer`)
+
+Files with no public download (peer entries) are never synced. Instead, at Play, the PC
+fetches them over HTTP from the PC that built the pack (`origin.host`), or else from any
+other home PC that has the file. That PC must be on and running modpack-sync.
+
+* **Token.** `<sync_dir>/.modpack-sync-token` holds `secrets.token_hex(32)`, created by the
+  first PC that runs. Every PC accepts every token in that file and its Syncthing conflict
+  copies. Each request must send it in the `X-Modpack-Sync-Token` header. Only PCs that can
+  read the shared folder can fetch.
+* **Address book.** Each poll, each PC writes `peers/<host>.json` = `{"host", "port",
+  "addresses": [IPv4 strings], "updated"}`. The addresses are the PC's non-loopback IPv4
+  addresses, primary first. Nothing is sent to find them.
+* **Server.** Each PC runs a small server on TCP `peer_port` (default **47621**) bound to all
+  interfaces, in a background thread. It answers only `GET /file/<sha1>`. It serves a file
+  only if its index maps that sha1 to a path and the file still hashes to that sha1 when
+  served. The index holds: peer entries of the newest definition of each pack built on this
+  PC, and every file in the state file of each Prism instance this PC manages. Everything
+  else gets 404, and a missing or wrong token gets 403. There is no directory listing and no
+  path input from the client. Each request logs one line, without the token.
+* **Client.** Tries the origin PC first, then the other PCs in name order (never this PC),
+  and each of their addresses in turn, with a 5 s timeout. The bytes are verified against
+  the sha1 before they are used.
+* **Firewall.** The Windows setup script adds an inbound rule for `pythonw.exe` on TCP
+  47621. On macOS and Linux, allow incoming connections for Python or the port if a
+  firewall prompts or blocks it.
+* **Scope.** LAN and Tailscale only. The server is never exposed to the internet, and the
+  token and fetched files are never written to the sync folder.
+* If the port is already taken, the PC logs a warning and keeps working, but it does not
+  serve files to others.
+
 ## Config (`<data dir>/config.toml`, all optional)
 
 ```toml
@@ -191,6 +231,7 @@ modrinth_dir = "..."        # overrides; may be a list for Linux (native + flatp
 curseforge_instances_dir = "..."
 prism_dir = "..."
 curseforge_api_key = "..."  # build PCs only; or env MODPACK_SYNC_CURSEFORGE_KEY
+peer_port = 47621           # TCP port for copying peer files between PCs
 ```
 
 ## Service install

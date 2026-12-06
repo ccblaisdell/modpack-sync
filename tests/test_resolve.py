@@ -111,9 +111,9 @@ class ResolveTests(ResolveCase):
         by_path = {e.path: e for e in entries}
         self.assertEqual(lookup.calls, [[SHA_A, SHA_B]])
         self.assertEqual(by_path["mods/a.jar"].url, "https://cdn.invalid/a.jar")
-        self.assertNotIn("resourcepacks/b.zip", by_path)
+        self.assertTrue(by_path["resourcepacks/b.zip"].peer)
         self.assertEqual(by_path["config/c.json"].inline_bytes(), b"{}")
-        self.assertEqual(skipped, ["resourcepacks/b.zip"])
+        self.assertEqual(skipped, [])
 
     def test_cache_prevents_repeat_lookups_and_is_filled_by_hits(self):
         cache = {SHA_A: "https://cache.invalid/a.jar"}
@@ -169,19 +169,27 @@ class EmbedTests(ResolveCase):
         self.assertEqual(entry.size, len(raw))
         self.assertEqual(entry.inline_bytes(), raw)
 
-    def test_unresolved_jar_is_skipped_never_embedded(self):
+    def test_unresolved_jar_becomes_peer_entry_never_embedded(self):
         jar = self.on_disk("mods/unknown.jar", b"PK small jar bytes")
         zipped = self.on_disk("resourcepacks/unknown.zip", b"PK zip bytes")
         entries, skipped = resolve_pack(pack([jar, zipped]), FakeLookup({}))
-        self.assertEqual(entries, [])
-        self.assertEqual(skipped, ["mods/unknown.jar", "resourcepacks/unknown.zip"])
+        self.assertEqual(skipped, [])
+        self.assertEqual(
+            [(e.path, e.sha1, e.size, e.url, e.data, e.peer) for e in entries],
+            [
+                ("mods/unknown.jar", sha1(b"PK small jar bytes"), 18, None, None, True),
+                ("resourcepacks/unknown.zip", sha1(b"PK zip bytes"), 12, None, None, True),
+            ],
+        )
 
     def test_per_file_cap_is_inclusive(self):
         at_cap = self.on_disk("config/at-cap.bin", b"x" * MAX_EMBED_FILE)
         over = LocalFile("config/over.bin", DUMMY / "over.bin", SHA_A, MAX_EMBED_FILE + 1)
         entries, skipped = resolve_pack(pack([at_cap, over]), FakeLookup({}))
-        self.assertEqual([e.path for e in entries], ["config/at-cap.bin"])
-        self.assertEqual(skipped, ["config/over.bin"])
+        self.assertEqual([e.path for e in entries], ["config/at-cap.bin", "config/over.bin"])
+        self.assertFalse(entries[0].peer)
+        self.assertTrue(entries[1].peer)
+        self.assertEqual(skipped, [])
 
     def test_total_cap_fills_smallest_first_and_skips_the_rest(self):
         # Path order would embed config/a0..a7 (exactly the cap) and skip the small file.
@@ -189,11 +197,12 @@ class EmbedTests(ResolveCase):
         files = [self.on_disk(f"config/a{i}.bin", bytes([i]) * MAX_EMBED_FILE) for i in range(8)]
         files.append(self.on_disk("config/z-small.txt", b"0123456789"))
         entries, skipped = resolve_pack(pack(files), FakeLookup({}))
-        self.assertEqual(skipped, ["config/a7.bin"])
+        self.assertEqual(skipped, [])
+        self.assertEqual({e.path for e in entries if e.peer}, {"config/a7.bin"})
         self.assertIn("config/z-small.txt", {e.path for e in entries})
-        embedded_total = sum(len(e.inline_bytes()) for e in entries)
-        self.assertLessEqual(embedded_total, MAX_EMBED_TOTAL)
-        self.assertEqual(len(entries), 8)
+        embedded = [e for e in entries if not e.peer]
+        self.assertLessEqual(sum(len(e.inline_bytes()) for e in embedded), MAX_EMBED_TOTAL)
+        self.assertEqual(len(entries), 9)
 
     def test_total_cap_is_inclusive(self):
         files = [self.on_disk(f"config/f{i}.bin", b"y" * MAX_EMBED_FILE) for i in range(8)]

@@ -1,4 +1,4 @@
-"""Map each file of a LocalPack to a download URL, embed it, or leave it out (see DESIGN.md)."""
+"""Map each file of a LocalPack to a download URL, an embedded copy, or a peer fetch (see DESIGN.md)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from array import array
 from collections.abc import Callable
 from pathlib import Path
 
-from modpack_sync.model import FileEntry, LocalPack
+from modpack_sync.model import FileEntry, LocalFile, LocalPack
 
 log = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ class ResolveError(Exception):
 
 
 # Small files without a URL (configs, scripts) are embedded in the definition, within limits.
-# Jars/zips without a URL are never embedded: they are left out (see DESIGN.md).
+# Jars/zips without a URL are never embedded: they become peer entries (see DESIGN.md).
 MAX_EMBED_FILE = 256 * 1024
 MAX_EMBED_TOTAL = 2 * 1024 * 1024
 USER_AGENT = "modpack-sync/0.1"
@@ -210,7 +210,7 @@ def resolve(
     cache: dict[str, str] | None = None,
     cf_lookup: CfLookup | None = None,
 ) -> tuple[list[FileEntry], list[str]]:
-    """Turn a LocalPack's files into FileEntries. Returns (entries, skipped paths).
+    """Turn a LocalPack's files into FileEntries. Returns (entries, skipped).
 
     * Files that already carry a url keep it.
     * Unresolved .jar/.zip files are looked up on Modrinth by sha1 (sha1s already in
@@ -218,9 +218,11 @@ def resolve(
     * Jars/zips still unresolved after that are fingerprinted and looked up on CurseForge
       with `cf_lookup` (one call; hits go to `cache` too). Skipped when cf_lookup is None.
     * Other files are embedded in the definition if each is <= MAX_EMBED_FILE and the
-      running total stays <= MAX_EMBED_TOTAL (smallest first); the rest are skipped.
-    * Jars/zips still unresolved are skipped: mod files are never synced themselves.
+      running total stays <= MAX_EMBED_TOTAL (smallest first).
+    * Everything else (unresolved jars/zips, files too big to embed) becomes a peer entry:
+      its bytes are fetched from a PC on the home network at Play time, never synced.
 
+    `skipped` is always empty now; it is kept so callers keep the same shape.
     A failing `lookup` or `cf_lookup` raises its exception (ResolveError) to the caller.
     """
     if cache is None:
@@ -261,31 +263,36 @@ def resolve(
                     cache[sha1] = url
 
     entries: list[FileEntry] = []
-    skipped: list[str] = []
     embeddable = []
     for f in pack.files:
         url = f.url or (cache.get(f.sha1) if _is_lookup_candidate(f.path) else None)
         if url:
             entries.append(FileEntry(f.path, f.sha1, f.size, url))
         elif _is_lookup_candidate(f.path) or f.size > MAX_EMBED_FILE:
-            skipped.append(f.path)
+            entries.append(_peer_entry(f))
         else:
             embeddable.append(f)
 
     total = 0
     for f in sorted(embeddable, key=lambda f: (f.size, f.path)):
         if total + f.size > MAX_EMBED_TOTAL:
-            skipped.append(f.path)
+            entries.append(_peer_entry(f))
             continue
         raw = f.abs_path.read_bytes()
         entries.append(FileEntry.embed(f.path, f.sha1, raw))
         total += len(raw)
 
-    if skipped:
-        jars = [p for p in skipped if _is_lookup_candidate(p)]
+    peers = [e.path for e in entries if e.peer]
+    if peers:
+        jars = [p for p in peers if _is_lookup_candidate(p)]
         log.warning(
-            "%s: leaving out %d file(s) with no public download (%d jar/zip), e.g. %s",
-            pack.pack_id, len(skipped), len(jars), ", ".join(sorted(skipped)[:3]),
+            "%s: %d file(s) have no public download (%d jar/zip), e.g. %s; they will be "
+            "fetched from this PC at Play",
+            pack.pack_id, len(peers), len(jars), ", ".join(sorted(peers)[:3]),
         )
     entries.sort(key=lambda e: e.path)
-    return entries, sorted(skipped)
+    return entries, []
+
+
+def _peer_entry(f: LocalFile) -> FileEntry:
+    return FileEntry(f.path, f.sha1, f.size, peer=True)

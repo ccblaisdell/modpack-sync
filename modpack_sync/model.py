@@ -16,7 +16,9 @@ from pathlib import Path
 # 3: pack_id is "<host>-<hash of launcher + instance id>" instead of the slugified name.
 #    Older definitions are ignored, so PCs running an older version can't mix name-based
 #    ids back in.
-FORMAT = 3
+# 4: files with no public URL are "peer" entries: their bytes come from another PC on the
+#    home network at Play time (see peer.py). Older definitions are ignored.
+FORMAT = 4
 LOADERS = ("vanilla", "forge", "neoforge", "fabric", "quilt")
 
 
@@ -105,10 +107,12 @@ class LocalPack:
 
 @dataclass
 class FileEntry:
-    """One file of a pack: downloaded from `url`, or small enough to be embedded as `data`.
+    """One file of a pack: downloaded from `url`, embedded as `data`, or fetched from a peer.
 
-    `data` is the file's bytes, gzip-compressed then base64-encoded. Exactly one of
-    `url` / `data` is set. No file content is ever synced any other way.
+    `data` is the file's bytes, gzip-compressed then base64-encoded. A `peer` entry has no
+    url and no data: its bytes come from another PC on the home network, identified by
+    sha1 (see peer.py). Exactly one of `url` / `data` / `peer` applies. File content is
+    never put in the sync folder.
     """
 
     path: str
@@ -116,10 +120,15 @@ class FileEntry:
     size: int
     url: str | None = None
     data: str | None = None
+    peer: bool = False
 
     @property
     def is_inline(self) -> bool:
         return self.data is not None
+
+    @property
+    def is_peer(self) -> bool:
+        return self.peer
 
     def inline_bytes(self) -> bytes:
         if self.data is None:
@@ -155,7 +164,8 @@ class PackDefinition:
     # Unix time of the newest file in the source instance when published (when the pack
     # was last edited or played on the PC that built it).
     source_modified: float | None = None
-    # Paths left out because they have no public download URL and are too big to embed.
+    # Paths left out of the definition. Normally empty: files without a public URL are peer
+    # entries instead, fetched from another PC at Play.
     skipped: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -177,6 +187,7 @@ class PackDefinition:
             "files": [
                 {"path": f.path, "sha1": f.sha1, "size": f.size, "url": f.url}
                 | ({"data": f.data} if f.data is not None else {})
+                | ({"peer": True} if f.peer else {})
                 for f in sorted(self.files, key=lambda f: f.path)
             ],
         }
@@ -194,7 +205,10 @@ class PackDefinition:
             minecraft=d["minecraft"],
             loader=Loader(d["loader"]["type"], d["loader"].get("version")),
             files=[
-                FileEntry(f["path"], f["sha1"], f["size"], f.get("url"), f.get("data"))
+                FileEntry(
+                    f["path"], f["sha1"], f["size"], f.get("url"), f.get("data"),
+                    peer=f.get("peer") is True,
+                )
                 for f in d["files"]
             ],
             content_hash=d["content_hash"],

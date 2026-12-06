@@ -94,8 +94,9 @@ class Store:
 
     def publish(self, defn: PackDefinition) -> Path:
         for entry in defn.files:
-            if (entry.url is None) == (entry.data is None):
-                raise ValueError(f"{entry.path} needs exactly one of url / embedded data")
+            kinds = [entry.url is not None, entry.data is not None, entry.peer]
+            if sum(kinds) != 1:
+                raise ValueError(f"{entry.path} needs exactly one of url / embedded data / peer")
         dest = self.packs_dir / defn.pack_id / f"{defn.revision}.json"
         if dest.exists():
             raise FileExistsError(f"revision already published: {dest}")

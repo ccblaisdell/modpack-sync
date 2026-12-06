@@ -3,6 +3,9 @@
 Cache layout: ``<cache_dir>/<sha1[:2]>/<sha1>``. Files are only ever moved into place
 after their sha1 has been verified, so a cache entry is either complete and correct or
 absent.
+
+Peer entries (files no URL can supply) are handed to ``peer_fetch``, which writes the bytes
+to a temp path; the Fetcher verifies them and moves them into the cache. See peer.py.
 """
 
 from __future__ import annotations
@@ -49,6 +52,10 @@ def _sha1_file(path: Path) -> str:
     return h.hexdigest()
 
 
+# Writes the bytes of a peer entry to the given path, or raises FetchError.
+PeerFetch = Callable[[FileEntry, Path], None]
+
+
 class Fetcher:
     ATTEMPTS = 3
     TIMEOUT = 60
@@ -58,9 +65,11 @@ class Fetcher:
         self,
         cache_dir: Path,
         opener: Callable = urllib.request.urlopen,
+        peer_fetch: PeerFetch | None = None,
     ) -> None:
         self.cache_dir = Path(cache_dir)
         self.opener = opener
+        self.peer_fetch = peer_fetch
 
     def cache_path(self, sha1: str) -> Path:
         sha1 = _checked_sha1(sha1)
@@ -75,11 +84,35 @@ class Fetcher:
             log.warning("cache entry %s is corrupt; fetching again", dest)
             dest.unlink()
 
-        if entry.is_inline:
+        if entry.peer:
+            self._from_peer(entry, dest)
+        elif entry.is_inline:
             self._from_inline(entry, dest)
         else:
             self._download(entry, dest)
         return dest
+
+    # -- files from other PCs ----------------------------------------------------
+
+    def _from_peer(self, entry: FileEntry, dest: Path) -> None:
+        if self.peer_fetch is None:
+            raise FetchError(f"{entry.path} is only on another PC, and peer fetching is not set up")
+        sha1 = _checked_sha1(entry.sha1)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".", suffix=".part")
+        os.close(fd)
+        try:
+            try:
+                self.peer_fetch(entry, Path(tmp))
+            except OSError as e:
+                raise FetchError(f"copying {entry.path} from a peer failed: {e}") from e
+            if _sha1_file(Path(tmp)) != sha1:
+                raise FetchError(f"peer copy of {entry.path} failed sha1 verification")
+            os.replace(tmp, dest)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
 
     # -- embedded files ----------------------------------------------------------
 
