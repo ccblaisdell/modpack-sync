@@ -84,8 +84,7 @@ device and the `ModpackSync` folder (folder ID `modpacksync`) in Syncthing on th
   was built. Only packs edited in the last 30 days appear (`install_max_age_days`).
 * Nothing is downloaded until someone clicks **Play**. The first launch then downloads the
   pack's mods (Prism shows "Running pre-launch command"), and later launches only fetch
-  what changed. If downloading would leave less than 15 GB free (`min_free_gb`), the
-  launch is cancelled with a message saying so.
+  what changed.
 * Mods with no public download link (added by hand, or blocked by their author) are left
   out of the shared version, and `status` lists them. Such a pack may not start until
   they're added by hand.

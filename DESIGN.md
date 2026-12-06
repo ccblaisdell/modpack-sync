@@ -139,8 +139,6 @@ Format 3 introduced this scheme. Format 1–2 definitions (name-based ids) are i
   are changed.
 * Already at the newest revision → exit 0 immediately. Definition missing but files
   present → play what's installed.
-* Refuse (exit 1, so Prism cancels the launch with the message) if the download would leave
-  less than `min_free_gb` (default 15) free.
 * Download everything first (cache dir, verify sha1). Only then change the instance, using
   the same safety rules as before: game dir `minecraft/`, state file
   `minecraft/.modpack-sync.json` = `{"pack_id", "revision", "files": {path: sha1}}`. Remove

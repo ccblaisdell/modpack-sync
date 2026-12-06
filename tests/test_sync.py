@@ -25,8 +25,6 @@ from modpack_sync.store import Store
 T_NOW = 1_800_000_000.0  # fixed "current" time for the fakes
 OLD = T_NOW - 3600  # files last touched an hour ago (not "recent")
 DAY = 86400
-GIB = 1024**3
-PLENTY_OF_DISK = lambda p: 100 * GIB  # noqa: E731
 
 
 def sha1(data: bytes) -> str:
@@ -307,7 +305,7 @@ class StubBase(unittest.TestCase):
         self.root = Path(self._tmp.name)
         self.cfg = Config(
             sync_dir=self.root / "sync", host="sam", data_dir=self.root / "data",
-            install_max_age_days=30, min_free_gb=15,
+            install_max_age_days=30,
         )
         self.store = Store(self.cfg.sync_dir)
 
@@ -419,8 +417,8 @@ class FetchPackTests(StubBase):
         self.assertEqual(sync.stubs_once(self.cfg, self.store, local_pack_ids=set(), now=lambda: T_NOW),
                          ["fresh"])
 
-    def fetch(self, fetcher=None, disk_free=PLENTY_OF_DISK) -> str:
-        return sync.fetch_pack(self.cfg, "fresh", fetcher=fetcher or self.fetcher, disk_free=disk_free)
+    def fetch(self, fetcher=None) -> str:
+        return sync.fetch_pack(self.cfg, "fresh", fetcher=fetcher or self.fetcher)
 
     def test_fetch_installs_files_and_records_revision(self) -> None:
         self.stub()
@@ -454,29 +452,11 @@ class FetchPackTests(StubBase):
         self.assertIn("up to date", summary)
         self.assertEqual(second.fetched, [])
 
-    def test_low_disk_raises_and_changes_nothing(self) -> None:
-        self.stub()
-        before = snapshot(self.instance("fresh"))
-
-        with self.assertRaises(sync.FetchFailed) as ctx:
-            self.fetch(disk_free=lambda p: 10 * GIB)
-
-        self.assertIn("not enough disk space", str(ctx.exception))
-        self.assertEqual(self.fetcher.fetched, [])
-        self.assertEqual(snapshot(self.instance("fresh")), before)
-        self.assertIsNone(prism.installed_revision(self.instances, "fresh"))
-
-    def test_disk_check_keeps_min_free_gb_after_the_download(self) -> None:
-        self.stub()
-        needed = sum(e.size for e in self.entries)
-        self.fetch(disk_free=lambda p: self.cfg.min_free_gb * GIB + needed)
-        self.assertEqual(prism.installed_revision(self.instances, "fresh"), self.revision)
-
     def test_missing_definition_with_nothing_installed_raises(self) -> None:
         ghost = make_defn("ghost", source_modified=T_NOW - DAY)
         prism.write_stub(ghost, self.instances, "fetch-cmd")  # placeholder, but no definition
         with self.assertRaises(sync.FetchFailed):
-            sync.fetch_pack(self.cfg, "ghost", fetcher=self.fetcher, disk_free=PLENTY_OF_DISK)
+            sync.fetch_pack(self.cfg, "ghost", fetcher=self.fetcher)
         self.assertIsNone(prism.installed_revision(self.instances, "ghost"))
 
     def test_missing_definition_plays_what_is_installed(self) -> None:
