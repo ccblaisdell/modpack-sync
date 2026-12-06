@@ -66,9 +66,22 @@ def publish_once(
     now: Callable[[], float] = time.time,
     in_use: Callable[[Path], bool] = procs.is_path_in_use,
     lookup: Callable[[list[str]], dict[str, str]] = resolve.modrinth_lookup_sha1,
+    cf_lookup: resolve.CfLookup | None = None,
     url_cache: dict[str, str],
 ) -> list[str]:
-    """Publish a new revision for every local pack whose content changed. Returns pack_ids published."""
+    """Publish a new revision for every local pack whose content changed. Returns pack_ids published.
+
+    CurseForge fingerprint lookups run only when cfg.curseforge_api_key is set; `cf_lookup`
+    replaces the real CurseForge call (for tests).
+    """
+    if cfg.curseforge_api_key is None:
+        cf = None
+    elif cf_lookup is not None:
+        cf = cf_lookup
+    else:
+        api_key = cfg.curseforge_api_key
+        cf = lambda items: resolve.curseforge_lookup(items, api_key)  # noqa: E731
+
     # Pick one instance per pack_id: the one edited most recently.
     candidates: dict[str, tuple[SourceInstance, float]] = {}
     for inst in discover_sources(cfg):
@@ -94,7 +107,10 @@ def publish_once(
             logger.debug("%s changed in the last %ds, skipping", inst.name, RECENT_SECONDS)
             continue
         try:
-            if _publish_one(cfg, store, hashes, inst, mtime, now=now, lookup=lookup, url_cache=url_cache):
+            if _publish_one(
+                cfg, store, hashes, inst, mtime,
+                now=now, lookup=lookup, cf_lookup=cf, url_cache=url_cache,
+            ):
                 published.append(pack_id)
         except ResolveError as e:
             logger.warning("could not resolve files for %s, will retry: %s", inst.name, e)
@@ -119,6 +135,7 @@ def _publish_one(
     *,
     now: Callable[[], float],
     lookup: Callable[[list[str]], dict[str, str]],
+    cf_lookup: resolve.CfLookup | None,
     url_cache: dict[str, str],
 ) -> bool:
     local = scan(inst, hashes)
@@ -132,7 +149,7 @@ def _publish_one(
     ):
         return False
 
-    entries, skipped = resolve.resolve(local, lookup=lookup, cache=url_cache)
+    entries, skipped = resolve.resolve(local, lookup=lookup, cache=url_cache, cf_lookup=cf_lookup)
     defn = PackDefinition(
         pack_id=local.pack_id,
         name=inst.name,

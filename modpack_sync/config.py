@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import socket
 import tomllib
 from dataclasses import dataclass, field
@@ -43,7 +44,14 @@ _TEMPLATE = """\
 # modrinth_dir = "~/.local/share/ModrinthApp"
 # curseforge_instances_dir = "~/Documents/curseforge/minecraft/Instances"
 # prism_dir = "~/.local/share/PrismLauncher"
+
+# CurseForge API key (free, from console.curseforge.com). Only needed on a PC that builds
+# packs: it finds mods that Modrinth doesn't have on CurseForge. The MODPACK_SYNC_CURSEFORGE_KEY
+# environment variable works too.
+# curseforge_api_key = "..."
 """
+
+CURSEFORGE_KEY_ENV = "MODPACK_SYNC_CURSEFORGE_KEY"
 
 
 def _default_data_dir() -> Path:
@@ -65,6 +73,7 @@ class Config:
     modrinth_dirs: list[Path] | None = None  # None = auto-detect
     curseforge_instances_dirs: list[Path] | None = None
     prism_dirs: list[Path] | None = None
+    curseforge_api_key: str | None = None  # None = no CurseForge lookups
     data_dir: Path = field(default_factory=_default_data_dir)
 
 
@@ -152,6 +161,9 @@ def load_config(path: Path | None = None) -> Config:
         modrinth_dirs=_get_dirs(raw, "modrinth_dir"),
         curseforge_instances_dirs=_get_dirs(raw, "curseforge_instances_dir"),
         prism_dirs=_get_dirs(raw, "prism_dir"),
+        curseforge_api_key=_get_str(raw, "curseforge_api_key")
+        or os.environ.get(CURSEFORGE_KEY_ENV, "").strip()
+        or None,
         data_dir=data_dir,
     )
 
