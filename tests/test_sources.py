@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from modpack_sync.model import KnownFile, Loader, slugify
+from modpack_sync.model import KnownFile, Loader, make_pack_id
 from modpack_sync.sources import common, curseforge_app, modrinth_app
 
 
@@ -130,6 +130,8 @@ class CommonTests(TempDirCase):
 
         inst = common.SourceInstance(
             name="Test & Pack",
+            host="sam",
+            instance_key="test-key",
             launcher="curseforge",
             game_dir=g,
             minecraft="1.20.1",
@@ -142,7 +144,7 @@ class CommonTests(TempDirCase):
         )
         pack = common.scan(inst, FakeHashes())
 
-        self.assertEqual(pack.pack_id, slugify("Test & Pack"))
+        self.assertEqual(pack.pack_id, make_pack_id("sam", "curseforge", "test-key"))
         self.assertEqual(pack.name, "Test & Pack")
         self.assertEqual(pack.minecraft, "1.20.1")
         self.assertEqual(pack.loader, Loader("forge", "47.2.0"))
@@ -241,8 +243,10 @@ class ModrinthTests(TempDirCase):
         self.assertEqual(fs.game_dir, self.profiles / "Fresh & Smooth")
         self.assertEqual(fs.minecraft, "1.20.1")
         self.assertEqual(fs.loader, Loader("forge", "47.4.8"))
-        self.assertEqual(fs.pack_id, "fresh-smooth")
+        self.assertEqual(fs.instance_key, "1")
         self.assertEqual(fs.known_files, {})
+        fs.host = "sam"
+        self.assertEqual(fs.pack_id, make_pack_id("sam", "modrinth", "1"))
 
         self.assertEqual(insts["Vanilla Perfected"].loader, Loader("vanilla", None))
         self.assertEqual(insts["Upper Case Loader"].loader, Loader("neoforge", "21.1.267"))
@@ -293,6 +297,7 @@ class ModrinthTests(TempDirCase):
         self.assertEqual(inst.game_dir, good)
         self.assertEqual(inst.minecraft, "1.19.2")
         self.assertEqual(inst.loader, Loader("fabric", "0.14.0"))
+        self.assertEqual(inst.instance_key, "Legacy Pack")  # no DB: the folder name
 
     def test_profile_json_fallback_when_tables_missing(self) -> None:
         (self.profiles / "Other").mkdir()
@@ -401,7 +406,7 @@ class CurseForgeTests(TempDirCase):
         self.assertEqual(fs.game_dir, g)
         self.assertEqual(fs.minecraft, "1.20.1")
         self.assertEqual(fs.loader, Loader("forge", "47.2.0"))
-        self.assertEqual(fs.pack_id, "fresh-smooth")
+        self.assertEqual(fs.instance_key, "Fresh & Smooth")  # no guid: the folder name
         # other.jar (allowModDistribution false) and nourl.jar (no URL) are dropped;
         # nohash.jar keeps its URL with sha1 None.
         self.assertEqual(
@@ -449,6 +454,27 @@ class CurseForgeTests(TempDirCase):
         )
         names = [i.name for i in curseforge_app.discover(self.inst_dir)]
         self.assertEqual(names, ["A", "E"])
+
+    def test_guid_is_the_instance_key_and_survives_renames(self) -> None:
+        write(
+            self.inst_dir / "Folder A" / "minecraftinstance.json",
+            json.dumps({"name": "Same Name", "gameVersion": "1.20.1", "guid": "guid-1"}),
+        )
+        write(
+            self.inst_dir / "Folder B" / "minecraftinstance.json",
+            json.dumps({"name": "Same Name", "gameVersion": "1.20.1", "guid": "guid-2"}),
+        )
+        insts = {i.game_dir.name: i for i in curseforge_app.discover(self.inst_dir)}
+        self.assertEqual(insts["Folder A"].instance_key, "guid-1")
+        self.assertEqual(insts["Folder B"].instance_key, "guid-2")
+
+        # Same guid under a new display name: the key is unchanged.
+        write(
+            self.inst_dir / "Folder A" / "minecraftinstance.json",
+            json.dumps({"name": "Renamed", "gameVersion": "1.20.1", "guid": "guid-1"}),
+        )
+        renamed = {i.game_dir.name: i for i in curseforge_app.discover(self.inst_dir)}
+        self.assertEqual(renamed["Folder A"].instance_key, "guid-1")
 
     def test_missing_instances_dir_is_empty(self) -> None:
         self.assertEqual(curseforge_app.discover(self.root / "nope"), [])

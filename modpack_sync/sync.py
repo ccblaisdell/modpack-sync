@@ -52,6 +52,8 @@ def discover_local(cfg: Config) -> list[SourceInstance]:
             found.extend(curseforge_app.discover(d))
         except Exception:
             logger.exception("could not read CurseForge App instances in %s", d)
+    for inst in found:
+        inst.host = cfg.host
     return found
 
 
@@ -268,6 +270,9 @@ def stubs_once(
                         script.write_text(_HANDSHAKE, encoding="utf-8")
             except Exception:
                 logger.exception("could not add %s to Prism", pack_id)
+        if latest:  # never prune against an empty (not yet synced) folder
+            for pack_id in prism.remove_orphan_stubs(instances_dir, set(latest)):
+                logger.info("removed placeholder %s: its pack no longer exists", pack_id)
     return created
 
 

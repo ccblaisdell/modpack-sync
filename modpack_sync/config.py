@@ -24,6 +24,8 @@ _TEMPLATE = """\
 # sync_dir = "~/ModpackSync"
 
 # Name of this PC in published revisions. Default: hostname, lowercased.
+# It is part of every pack id built on this PC: changing it later makes this PC's packs
+# show up elsewhere as new packs (the old placeholders are cleaned up if never played).
 # host = "my-pc"
 
 # Seconds between polls.

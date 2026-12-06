@@ -74,6 +74,7 @@ def _load(d: Path, mi: Path) -> SourceInstance:
         minecraft=str(minecraft),
         loader=parse_base_mod_loader(loader_name),
         known_files=_known_files(data.get("installedAddons")),
+        instance_key=str(data.get("guid") or d.name),
     )
 
 

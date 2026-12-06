@@ -108,6 +108,44 @@ GROUPS_FILE = "instgroups.json"
 GROUP_NAME = "Shared packs"
 
 
+def display_name(defn: PackDefinition) -> str:
+    """Name shown in Prism: the pack's name plus the PC it was built on."""
+    return f"{defn.name} · {defn.origin_host}"
+
+
+def remove_orphan_stubs(instances_dir: Path, live_pack_ids: set[str]) -> list[str]:
+    """Delete placeholder instances whose pack is gone, if they were never downloaded.
+
+    An instance with a state file (its files were fetched, so someone may have played
+    it) or a saves folder is always kept. Returns the pack_ids removed.
+    """
+    removed: list[str] = []
+    instances_dir = Path(instances_dir)
+    for inst in sorted(instances_dir.glob(f"{INSTANCE_PREFIX}*")):
+        pack_id = inst.name[len(INSTANCE_PREFIX):]
+        if not inst.is_dir() or pack_id in live_pack_ids:
+            continue
+        game = game_dir(inst)
+        if (game / STATE_FILE).exists() or (game / "saves").exists():
+            continue
+        shutil.rmtree(inst, ignore_errors=True)
+        _remove_from_group(instances_dir, inst.name)
+        removed.append(pack_id)
+    return removed
+
+
+def _remove_from_group(instances_dir: Path, inst_name: str) -> None:
+    path = instances_dir / GROUPS_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        members = data["groups"][GROUP_NAME]["instances"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if inst_name in members:
+        members.remove(inst_name)
+        _atomic_write(path, json.dumps(data, indent=4).encode("utf-8"))
+
+
 def write_stub(defn: PackDefinition, instances_dir: Path, prelaunch_command: str) -> bool:
     """Create or refresh the lightweight Prism instance for ``defn``. Downloads nothing.
 
@@ -122,7 +160,7 @@ def write_stub(defn: PackDefinition, instances_dir: Path, prelaunch_command: str
     inst.mkdir(parents=True, exist_ok=True)
     _write_instance_cfg(
         inst / INSTANCE_CFG,
-        defn.name,
+        display_name(defn),
         {"OverrideCommands": "true", "PreLaunchCommand": prelaunch_command},
     )
     mmc = inst / MMC_PACK
@@ -224,7 +262,7 @@ def _commit(
     old_files: dict[str, str],
 ) -> None:
     inst.mkdir(parents=True, exist_ok=True)
-    _write_instance_cfg(inst / INSTANCE_CFG, defn.name)
+    _write_instance_cfg(inst / INSTANCE_CFG, display_name(defn))
     _atomic_write(inst / MMC_PACK, json.dumps(pack_json, indent=1).encode("utf-8"))
 
     game.mkdir(parents=True, exist_ok=True)

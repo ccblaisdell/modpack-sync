@@ -15,7 +15,7 @@ from modpack_sync.model import LOADERS, Loader, SourceInstance
 log = logging.getLogger(__name__)
 
 _QUERY = """
-SELECT i.path AS path, i.name AS name, c.game_version AS game_version,
+SELECT i.id AS id, i.path AS path, i.name AS name, c.game_version AS game_version,
        c.loader AS loader, c.loader_version AS loader_version
 FROM instances AS i
 JOIN instance_content_sets AS c ON c.id = i.applied_content_set_id
@@ -110,4 +110,5 @@ def _make_instance(profiles: Path, row: dict[str, Any]) -> SourceInstance | None
         game_dir=game_dir,
         minecraft=str(minecraft),
         loader=Loader(loader_type, str(loader_version) if loader_version else None),
+        instance_key=str(row.get("id") or row["path"]),
     )

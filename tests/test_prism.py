@@ -70,7 +70,7 @@ class FreshInstallTests(PrismTestCase):
         self.assertEqual(
             cfg,
             "[General]\nConfigVersion=1.2\nInstanceType=OneSix\niconKey=default\n"
-            "name=Fresh & Smooth\n",
+            "name=Fresh & Smooth · sam\n",
         )
 
         pack = (self.inst / "mmc-pack.json").read_text(encoding="utf-8")
@@ -239,7 +239,7 @@ class SafetyTests(PrismTestCase):
         cfg = (self.inst / "instance.cfg").read_text(encoding="utf-8")
         self.assertEqual(
             cfg,
-            "[General]\nConfigVersion=1.2\nname=New Name\nMaxMemAlloc=8192\niconKey=default\n",
+            "[General]\nConfigVersion=1.2\nname=New Name · sam\nMaxMemAlloc=8192\niconKey=default\n",
         )
 
 
@@ -264,7 +264,7 @@ class StubTests(unittest.TestCase):
     def test_creates_placeholder_without_game_files(self):
         self.assertTrue(prism.write_stub(self.defn, self.instances, STUB_CMD))
         cfg = (self.inst / "instance.cfg").read_text(encoding="utf-8")
-        self.assertIn("name=Fresh & Smooth\n", cfg)
+        self.assertIn("name=Fresh & Smooth · sam\n", cfg)
         self.assertIn("OverrideCommands=true\n", cfg)
         self.assertIn(f"PreLaunchCommand={STUB_CMD}\n", cfg)
         self.assertEqual(json.loads((self.inst / "mmc-pack.json").read_text(encoding="utf-8")),
@@ -294,7 +294,7 @@ class StubTests(unittest.TestCase):
         cfg = (self.inst / "instance.cfg").read_text(encoding="utf-8")
         self.assertEqual(
             cfg,
-            "[General]\nConfigVersion=1.2\nname=Fresh & Smooth\nMaxMemAlloc=8192\n"
+            "[General]\nConfigVersion=1.2\nname=Fresh & Smooth · sam\nMaxMemAlloc=8192\n"
             f"OverrideCommands=true\nPreLaunchCommand={STUB_CMD}\niconKey=default\n",
         )
         self.assertFalse((self.instances / prism.GROUPS_FILE).exists())
@@ -320,6 +320,70 @@ class StubTests(unittest.TestCase):
         data = self.groups()
         self.assertEqual(data["groups"]["Mine"]["instances"], ["1.20.1"])
         self.assertEqual(data["groups"][prism.GROUP_NAME]["instances"], ["msync-fresh-smooth"])
+
+
+class DisplayNameTests(unittest.TestCase):
+    def test_name_and_origin_host_joined_with_middle_dot(self):
+        defn = PackDefinition(
+            pack_id="x", name="Fresh & Smooth", revision="r", origin_host="sam",
+            origin_launcher="modrinth", minecraft="1.21.1", loader=NEOFORGE, files=[],
+        )
+        self.assertEqual(prism.display_name(defn), "Fresh & Smooth · sam")
+
+
+class RemoveOrphanStubsTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.instances = Path(self._tmp.name) / "instances"
+        self.instances.mkdir()
+
+    def stub(self, pack_id):
+        defn = PackDefinition(
+            pack_id=pack_id, name=pack_id.title(), revision="r1", origin_host="sam",
+            origin_launcher="modrinth", minecraft="1.21.1", loader=NEOFORGE, files=[],
+        )
+        prism.write_stub(defn, self.instances, STUB_CMD)
+        return prism.instance_dir(self.instances, pack_id)
+
+    def groups(self):
+        return json.loads((self.instances / prism.GROUPS_FILE).read_text(encoding="utf-8"))
+
+    def test_removes_unplayed_orphans_and_their_group_entries(self):
+        self.stub("live")
+        self.stub("gone")
+        # Keep the user's own group entry and an unrelated folder untouched.
+        data = self.groups()
+        data["groups"]["Mine"] = {"hidden": False, "instances": ["1.20.1"]}
+        data["groups"][prism.GROUP_NAME]["instances"].append("1.20.1")
+        (self.instances / prism.GROUPS_FILE).write_text(json.dumps(data), encoding="utf-8")
+        (self.instances / "1.20.1").mkdir()
+
+        removed = prism.remove_orphan_stubs(self.instances, {"live"})
+
+        self.assertEqual(removed, ["gone"])
+        self.assertFalse(prism.instance_dir(self.instances, "gone").exists())
+        self.assertTrue(prism.instance_dir(self.instances, "live").is_dir())
+        self.assertTrue((self.instances / "1.20.1").is_dir())
+        groups = self.groups()
+        self.assertEqual(groups["groups"][prism.GROUP_NAME]["instances"], ["msync-live", "1.20.1"])
+        self.assertEqual(groups["groups"]["Mine"]["instances"], ["1.20.1"])
+
+    def test_keeps_orphans_with_state_file_or_saves(self):
+        played = self.stub("played")
+        (prism.game_dir(played) / prism.STATE_FILE).parent.mkdir(parents=True)
+        (prism.game_dir(played) / prism.STATE_FILE).write_text("{}", encoding="utf-8")
+        with_saves = self.stub("saves")
+        (prism.game_dir(with_saves) / "saves" / "World").mkdir(parents=True)
+
+        removed = prism.remove_orphan_stubs(self.instances, set())
+
+        self.assertEqual(removed, [])
+        self.assertTrue(played.is_dir())
+        self.assertTrue(with_saves.is_dir())
+
+    def test_missing_instances_dir_is_a_no_op(self):
+        self.assertEqual(prism.remove_orphan_stubs(self.instances / "missing", set()), [])
 
 
 if __name__ == "__main__":
