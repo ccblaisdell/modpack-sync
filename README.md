@@ -110,21 +110,16 @@ device and the `ModpackSync` folder (folder ID `modpacksync`) in Syncthing on th
 
 **When does a pack get shared? If someone is building or playing a new pack, when does it
 show up on the other PCs?**
-About 1–2 minutes after they stop changing it, but never while it's being played. The
-service on the PC that built the pack checks every 60 seconds and skips a pack while the
-game is running from it, or while any of its files changed in the last 30 seconds. On the
-next check after that, it publishes a new definition if the pack's content changed (mods,
-configs, Minecraft version, loader). Syncthing copies that small file to the other PCs in
-seconds, and each one adds or refreshes the Prism placeholder within its own 60-second check.
-So a pack built for 20 minutes appears elsewhere about 1–2 minutes after the last edit. A
-pack played for an hour shares nothing during play, and any changes go out 30–90 seconds after
-quitting. Other PCs get the update the next time they click Play. If a new placeholder doesn't
-appear in an already-open Prism, restart Prism.
+Packs are shared even while they're being played. A brand-new pack goes out about 1–2 minutes
+after its last file change, including the game's own startup writes. After that, a pack that
+keeps changing is published at most once every 10 minutes, so its later changes go out in
+steps. Other PCs get the changes the next time someone clicks Play. If a new placeholder
+doesn't appear in an already-open Prism, restart Prism.
 
 **How often do packs sync?**
-Each PC checks every 60 seconds (`poll_seconds`). End to end, a change reaches the other PCs
-in about 1–2 minutes (see above). Downloading a pack's mods only happens when someone clicks
-Play.
+Each PC checks every 60 seconds (`poll_seconds`). A brand-new pack reaches the other PCs in
+about 1–2 minutes. After that, a pack that keeps changing is published at most every 10
+minutes. Downloading a pack's mods only happens when someone clicks Play.
 
 **Does it sync the mods themselves?**
 No. Only small definitions are shared, a few KB to a few hundred KB per pack. A definition

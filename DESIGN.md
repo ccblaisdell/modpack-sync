@@ -101,8 +101,10 @@ added peer entries and ignores format 3.
 
 ## Publishing (per source instance, every poll)
 
-1. Skip if the instance is being played (a running process's command line contains the
-   instance path), or if any file changed in the last 30 s (still being edited).
+1. Skip if any file changed in the last 30 s (still being edited). A pack being played is
+   published too. Skip if the pack's newest revision was published less than 10 minutes ago
+   (`MIN_REPUBLISH_SECONDS`), unless the pack has no definition yet. A new pack publishes
+   at once. After each publish, keep only the newest 5 revisions (`Store.prune`).
 2. Scan → `LocalPack`. Compute `content_hash`. Do nothing if it equals the newest
    published revision's hash, unless the instance's newest file is a day or more newer
    than that revision's `source_modified`. A republish then keeps the age filter accurate.

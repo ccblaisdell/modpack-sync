@@ -189,5 +189,50 @@ class PublishAndLatestTests(StoreTestCase):
         self.assertEqual(self.store.latest("fresh-smooth").revision, "20261201T000000Z-sam")
 
 
+class PruneTests(StoreTestCase):
+    def revs(self, pack_id):
+        d = self.store.packs_dir / pack_id
+        return sorted(p.name for p in d.iterdir()) if d.exists() else []
+
+    def test_keeps_newest_five_and_reports_count(self):
+        for day in range(1, 8):  # seven revisions
+            self.write_rev("fresh-smooth", f"202612{day:02d}T000000Z-sam", "{}")
+        self.assertEqual(self.store.prune("fresh-smooth"), 2)
+        self.assertEqual(self.revs("fresh-smooth"), [f"202612{d:02d}T000000Z-sam.json" for d in range(3, 8)])
+
+    def test_nothing_to_remove_when_few_revisions(self):
+        self.write_rev("fresh-smooth", "20261201T000000Z-sam", "{}")
+        self.assertEqual(self.store.prune("fresh-smooth", keep=5), 0)
+        self.assertEqual(self.store.prune("no-such-pack"), 0)
+
+    def test_ignores_syncthing_conflicts_hidden_and_non_json_files(self):
+        for day in range(1, 7):
+            self.write_rev("fresh-smooth", f"202612{day:02d}T000000Z-sam", "{}")
+        keep_names = {
+            "20261201T000000Z-sam.sync-conflict-20261210-000000-XYZ.json",
+            ".20261202T000000Z-sam.json",
+            "~20261203T000000Z-sam.json",
+            "20261204T000000Z-sam.txt",
+        }
+        for name in keep_names:
+            (self.store.packs_dir / "fresh-smooth" / name).write_text("{}", encoding="utf-8")
+
+        self.assertEqual(self.store.prune("fresh-smooth", keep=5), 1)
+
+        remaining = set(self.revs("fresh-smooth"))
+        self.assertTrue(keep_names <= remaining)
+        self.assertNotIn("20261201T000000Z-sam.json", remaining)
+
+    def test_never_touches_other_packs(self):
+        for day in range(1, 8):
+            self.write_rev("fresh-smooth", f"202612{day:02d}T000000Z-sam", "{}")
+        self.write_rev("other-pack", "20261201T000000Z-sam", "{}")
+
+        self.store.prune("fresh-smooth", keep=1)
+
+        self.assertEqual(self.revs("other-pack"), ["20261201T000000Z-sam.json"])
+        self.assertEqual(len(self.revs("fresh-smooth")), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

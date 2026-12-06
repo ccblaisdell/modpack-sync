@@ -45,6 +45,21 @@ def make_revision(host: str, now: datetime | None = None) -> str:
     return now.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + slugify(host)
 
 
+_REVISION_STAMP = re.compile(r"\d{8}T\d{6}Z")
+
+
+def revision_time(revision: str) -> float | None:
+    """Unix time of the UTC stamp at the start of a revision, or None if it has none."""
+    m = _REVISION_STAMP.match(revision)
+    if m is None:
+        return None
+    try:
+        stamp = datetime.strptime(m.group(0), "%Y%m%dT%H%M%SZ")
+    except ValueError:
+        return None
+    return stamp.replace(tzinfo=timezone.utc).timestamp()
+
+
 @dataclass(frozen=True)
 class Loader:
     type: str  # one of LOADERS
