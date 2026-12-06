@@ -106,6 +106,58 @@ device and the `ModpackSync` folder (folder ID `modpacksync`) in Syncthing on th
 * Deleting a pack does not delete it on other PCs.
 * Worlds, screenshots, options and anything else you added by hand in a pack are never touched.
 
+## FAQ
+
+**When does a pack get shared? If someone is building or playing a new pack, when does it
+show up on the other PCs?**
+About 1–2 minutes after they stop changing it, but never while it's being played. The
+service on the PC that built the pack checks every 60 seconds and skips a pack while the
+game is running from it, or while any of its files changed in the last 30 seconds. On the
+next check after that, it publishes a new definition if the pack's content changed (mods,
+configs, Minecraft version, loader). Syncthing copies that small file to the other PCs in
+seconds, and each one adds or refreshes the Prism placeholder within its own 60-second check.
+So a pack built for 20 minutes appears elsewhere about 1–2 minutes after the last edit. A
+pack played for an hour shares nothing during play, and any changes go out 30–90 seconds after
+quitting. Other PCs get the update the next time they click Play. If a new placeholder doesn't
+appear in an already-open Prism, restart Prism.
+
+**How often do packs sync?**
+Each PC checks every 60 seconds (`poll_seconds`). End to end, a change reaches the other PCs
+in about 1–2 minutes (see above). Downloading a pack's mods only happens when someone clicks
+Play.
+
+**Does it sync the mods themselves?**
+No. Only small definitions are shared, a few KB to a few hundred KB per pack. A definition
+lists the Minecraft version and loader, where to download each mod, and small config files.
+Mods are downloaded from Modrinth or CurseForge on the PC where someone clicks Play.
+
+**If a pack is built on one PC, do we end up with a copy "from" every PC?**
+No. Each PC gets exactly one placeholder, named after the PC it was built on ("A · colby").
+Packs are only ever shared from the Modrinth App and CurseForge App, never from Prism, so a
+placeholder is never re-shared. A second copy only appears if someone imports the pack into
+the Modrinth or CurseForge app on another PC. That's then a separate pack ("A · rory"), since
+the two copies can change independently.
+
+**What about mods that have no public download link (added by hand, or blocked by their
+author)?**
+modpack-sync tries three things in order:
+1. Look the jar up on Modrinth by its hash.
+2. Look it up on CurseForge by its fingerprint. This needs `curseforge_api_key` in the
+   config on the PC where the pack is built.
+3. Copy it at Play time straight from the PC that built the pack, or from any PC that already
+   has it, over the home network.
+
+If no PC that has the file is on, Prism cancels the launch with a message naming the PC to
+turn on. Mod files are never put in the shared folder.
+
+**Why Prism Launcher, and not the Modrinth or CurseForge app on every PC?**
+Prism is the only one of the three whose instances are plain, documented files and that can
+run a command before launch. That's what makes packs appear automatically as tiny
+placeholders and download only when played. The Modrinth App keeps its instances in a
+private database that would have to be written to directly. The CurseForge App's format is
+undocumented and has no pre-launch hook. Either would mean risking those apps' data, or
+downloading every pack up front.
+
 ## Troubleshooting
 
 The log file records each check and anything that went wrong. Look there first.
