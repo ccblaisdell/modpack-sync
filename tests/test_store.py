@@ -92,6 +92,27 @@ class PublishAndLatestTests(StoreTestCase):
             self.store.publish(definition(files=[entry]))
         self.assertFalse((self.store.packs_dir / "fresh-smooth").exists())
 
+    def test_publish_peer_entry_needs_no_url_or_data(self):
+        self.store.publish(definition(files=[FileEntry("mods/hand.jar", "d" * 40, 9, peer=True)]))
+        got = self.store.latest("fresh-smooth").files[0]
+        self.assertTrue(got.peer)
+        self.assertIsNone(got.url)
+        self.assertIsNone(got.data)
+
+    def test_publish_rejects_peer_entry_with_url_or_data(self):
+        raw = b"x"
+        with_url = FileEntry("mods/a.jar", "d" * 40, 1, "https://cdn.invalid/a", peer=True)
+        with_data = FileEntry.embed("config/a", sha1_of(raw), raw)
+        with_data.peer = True
+        for entry in (with_url, with_data):
+            with self.subTest(path=entry.path), self.assertRaises(ValueError):
+                self.store.publish(definition(files=[entry]))
+        self.assertFalse((self.store.packs_dir / "fresh-smooth").exists())
+
+    def test_publish_rejects_entry_with_no_kind_at_all(self):
+        with self.assertRaises(ValueError):
+            self.store.publish(definition(files=[FileEntry("mods/a.jar", "d" * 40, 1)]))
+
     def test_publish_url_entries_need_no_data(self):
         defn = definition(files=[FileEntry("mods/a.jar", "a" * 40, 1, "https://x.invalid/a.jar")])
         self.store.publish(defn)

@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 CONFIG_FILENAME = "config.toml"
 DEFAULT_SYNC_DIR_NAME = "ModpackSync"
 DEFAULT_POLL_SECONDS = 60
+DEFAULT_PEER_PORT = 47621
 
 _TEMPLATE = """\
 # modpack-sync configuration. Every key is optional; commented-out lines show defaults.
@@ -44,6 +45,10 @@ _TEMPLATE = """\
 # modrinth_dir = "~/.local/share/ModrinthApp"
 # curseforge_instances_dir = "~/Documents/curseforge/minecraft/Instances"
 # prism_dir = "~/.local/share/PrismLauncher"
+
+# TCP port other PCs use to copy left-out files from this one (LAN/Tailscale only).
+# Allow it through the firewall. The Windows setup script does this for you.
+# peer_port = 47621
 
 # CurseForge API key (free, from console.curseforge.com). Only needed on a PC that builds
 # packs: it finds mods that Modrinth doesn't have on CurseForge. The MODPACK_SYNC_CURSEFORGE_KEY
@@ -74,6 +79,7 @@ class Config:
     curseforge_instances_dirs: list[Path] | None = None
     prism_dirs: list[Path] | None = None
     curseforge_api_key: str | None = None  # None = no CurseForge lookups
+    peer_port: int = DEFAULT_PEER_PORT  # port other PCs fetch files from this PC on
     data_dir: Path = field(default_factory=_default_data_dir)
 
 
@@ -101,6 +107,13 @@ def _get_int(raw: dict[str, Any], key: str, default: int) -> int:
         raise ValueError(f"config key {key!r} must be an integer")
     if value <= 0:
         raise ValueError(f"config key {key!r} must be positive")
+    return value
+
+
+def _get_port(raw: dict[str, Any], key: str, default: int) -> int:
+    value = _get_int(raw, key, default)
+    if value > 65535:
+        raise ValueError(f"config key {key!r} must be a TCP port (1-65535)")
     return value
 
 
@@ -161,6 +174,7 @@ def load_config(path: Path | None = None) -> Config:
         modrinth_dirs=_get_dirs(raw, "modrinth_dir"),
         curseforge_instances_dirs=_get_dirs(raw, "curseforge_instances_dir"),
         prism_dirs=_get_dirs(raw, "prism_dir"),
+        peer_port=_get_port(raw, "peer_port", DEFAULT_PEER_PORT),
         curseforge_api_key=_get_str(raw, "curseforge_api_key")
         or os.environ.get(CURSEFORGE_KEY_ENV, "").strip()
         or None,

@@ -50,10 +50,14 @@ def _status() -> int:
         own = " (built here)" if pack_id in local_ids else ""
         line = f"  {pack_id:<30} {defn.name} MC {defn.minecraft} {defn.loader.type}, latest {defn.revision}"
         print(line + own)
-        if defn.skipped:
-            jars = [p for p in defn.skipped if p.lower().endswith((".jar", ".zip"))]
-            print(f"      left out (no public download): {len(defn.skipped)} file(s), {len(jars)} jar/zip"
+        peer_paths = sorted(f.path for f in defn.files if f.peer)
+        if peer_paths:
+            jars = [p for p in peer_paths if p.lower().endswith((".jar", ".zip"))]
+            print(f"      fetched from a PC on the network at Play (no public download): "
+                  f"{len(peer_paths)} file(s), {len(jars)} jar/zip"
                   + (f", e.g. {', '.join(jars[:3])}" if jars else ""))
+        if defn.skipped:
+            print(f"      skipped: {len(defn.skipped)} file(s)")
         for inst_root in prisms:
             instances_dir = paths.prism_instances_dir(inst_root)
             installed = prism.installed_revision(instances_dir, pack_id)

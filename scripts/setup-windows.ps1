@@ -71,6 +71,10 @@ if (-not (Test-Path $st)) {
 if (-not (Get-NetFirewallRule -DisplayName "Syncthing" -ErrorAction SilentlyContinue)) {
   New-NetFirewallRule -DisplayName "Syncthing" -Program $st -Direction Inbound -Action Allow -Profile Any | Out-Null
 }
+# modpack-sync serves files to other PCs on the network (peer.py); default peer_port 47621.
+if (-not (Get-NetFirewallRule -DisplayName "modpack-sync" -ErrorAction SilentlyContinue)) {
+  New-NetFirewallRule -DisplayName "modpack-sync" -Program $pyw -Direction Inbound -Action Allow -Profile Any -Protocol TCP -LocalPort 47621 | Out-Null
+}
 $stHome = Join-Path $local "Syncthing"
 if (-not (Test-Path (Join-Path $stHome "config.xml"))) {
   & $st generate --home $stHome 2>&1 | Out-Null

@@ -71,7 +71,8 @@ powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -User <account> -Host
 ```
 
 It installs Python, Prism Launcher and Syncthing for all users, downloads this repo into the
-account's `AppData\Local\modpack-sync-app`, writes the config, and registers two hidden logon
+account's `AppData\Local\modpack-sync-app`, writes the config, allows modpack-sync through the
+firewall (TCP 47621, for copying files between PCs), and registers two hidden logon
 tasks that run as that account: Syncthing and modpack-sync. It's safe to re-run, which is also
 how to update modpack-sync. It prints the PC's Syncthing device ID. You still have to add that
 device and the `ModpackSync` folder (folder ID `modpacksync`) in Syncthing on the other PCs.
@@ -88,9 +89,18 @@ device and the `ModpackSync` folder (folder ID `modpacksync`) in Syncthing on th
 * Nothing is downloaded until someone clicks **Play**. The first launch then downloads the
   pack's mods (Prism shows "Running pre-launch command"), and later launches only fetch
   what changed.
-* Mods with no public download link (added by hand, or blocked by their author) are left
-  out of the shared version, and `status` lists them. Such a pack may not start until
-  they're added by hand.
+* Mods with no public download link (added by hand, or blocked by their author) are not
+  synced. When someone clicks **Play**, modpack-sync copies them from another home PC on the
+  network: the PC that built the pack, or any other PC that already has the file. That PC
+  must be turned on and running modpack-sync. If none is available, Play stops with a message
+  naming the PC, and nothing in Prism changes. `status` lists these files.
+* Those copies are served only to modpack-sync on your own PCs. Each request needs a secret
+  token that lives in the shared ModpackSync folder, and the files come only over your home
+  network or Tailscale. The token and the files are never stored in the shared folder.
+  Each PC listens on TCP port **47621** (`peer_port` in the settings file) for this. The
+  Windows setup script allows it through the firewall. On macOS or Linux, if the firewall
+  asks whether to allow incoming connections for Python, click **Allow**. Or allow TCP
+  47621 yourself.
 * Packs built on this PC are not also added to Prism on this PC, since they are already in the
   launcher they were built in. Set `install_own_packs = true` in the settings file to change that.
 * Deleting a pack does not delete it on other PCs.
@@ -111,6 +121,8 @@ Common problems:
   every PC, and that the pack was built on another PC. Then run `status`.
 * **A pack is missing a file or its download failed:** modpack-sync tries again on its next check.
   Nothing is changed in Prism until all files have downloaded.
+* **Play says a file is only on another PC:** turn that PC on, make sure modpack-sync is running
+  there, and click Play again. Syncthing must be up to date on both PCs too.
 * **Nothing happens at all:** run `python3 -m modpack_sync status`. If it says the sync folder is
   missing, check Syncthing.
 

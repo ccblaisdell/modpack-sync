@@ -4,6 +4,7 @@
 * stubs: make a lightweight Prism instance for each recently edited synced pack. Nothing
   is downloaded; the instance's pre-launch command runs ``fetch`` when Play is clicked.
 * fetch: download one pack's files into its Prism instance (run by Prism before launch).
+* peers: files with no public download are copied from another PC at fetch time (peer.py).
 """
 
 from __future__ import annotations
@@ -19,10 +20,10 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from modpack_sync import paths, prism, procs, resolve
+from modpack_sync import paths, peer, prism, procs, resolve
 from modpack_sync.download import Fetcher, FetchError
 from modpack_sync.hashcache import HashCache
-from modpack_sync.model import PackDefinition, SourceInstance, content_hash, make_revision
+from modpack_sync.model import FileEntry, PackDefinition, SourceInstance, content_hash, make_revision
 from modpack_sync.resolve import ResolveError
 from modpack_sync.sources import curseforge_app, modrinth_app
 from modpack_sync.sources.common import newest_mtime, scan
@@ -159,8 +160,8 @@ def _publish_one(
         minecraft=local.minecraft,
         loader=local.loader,
         files=entries,
-        # Hash of what's on disk, not of `entries`: resolve() leaves some files out, and
-        # the next poll compares against a fresh scan of the disk.
+        # Hash of what's on disk, not of `entries`: resolve() may turn some files into peer
+        # entries, and the next poll compares against a fresh scan of the disk.
         content_hash=digest,
         source_modified=mtime,
         skipped=skipped,
@@ -331,9 +332,16 @@ def fetch_pack(
     private = None
     if fetcher is None:
         private = paths.cache_dir() / f"fetch-{pack_id}-{os.getpid()}"
-        fetcher = Fetcher(private)
+        fetcher = Fetcher(private, peer_fetch=_peer_fetch(cfg, defn.origin_host, set()))
     try:
-        prism.install(defn, instances_dir, fetch=fetcher.fetch)
+        # Everything is fetched before the instance is touched, so a failure leaves it as it was.
+        staged, unavailable = _fetch_all(defn, fetcher)
+        if unavailable:
+            raise FetchFailed(
+                f"{len(unavailable)} file(s) for {defn.name} are only on {defn.origin_host}: "
+                f"turn {defn.origin_host} on and press Play again"
+            )
+        prism.install(defn, instances_dir, fetch=lambda entry: staged[entry.path])
     except FetchError as e:
         raise FetchFailed(f"{pack_id}: download failed: {e}") from e
     finally:
@@ -347,6 +355,42 @@ def fetch_pack(
                     pass
     note = f", {len(defn.skipped)} file(s) unavailable" if defn.skipped else ""
     return f"{pack_id}: installed {defn.revision} ({len(defn.files)} files{note})"
+
+
+def _peer_fetch(
+    cfg: Config, origin_host: str, dead: set[tuple[str, int]]
+) -> Callable[[FileEntry, Path], None]:
+    """How a peer entry's bytes are fetched: from origin_host first, then any other PC.
+
+    ``dead`` belongs to one fetch_pack call: addresses that refused a connection are skipped
+    for the rest of that call.
+    """
+
+    def fetch(entry: FileEntry, tmp: Path) -> None:
+        if not peer.fetch_from_peers(
+            cfg.sync_dir, entry.sha1, tmp, origin_host, cfg.host, dead=dead
+        ):
+            raise FetchError(f"{entry.path} is not on any PC that is on right now")
+
+    return fetch
+
+
+def _fetch_all(defn: PackDefinition, fetcher: Fetcher) -> tuple[dict[str, Path], list[str]]:
+    """Fetch every file of ``defn``. Returns (path -> cached file, peer paths nobody had).
+
+    Downloaded and embedded files come first, so the caller's message counts every missing
+    peer file. A failure of any other file raises FetchError.
+    """
+    staged: dict[str, Path] = {}
+    unavailable: list[str] = []
+    for entry in sorted(defn.files, key=lambda e: e.peer):  # False (not a peer) sorts first
+        try:
+            staged[entry.path] = fetcher.fetch(entry)
+        except FetchError:
+            if not entry.peer:
+                raise
+            unavailable.append(entry.path)
+    return staged, unavailable
 
 
 def run_pass(cfg: Config) -> tuple[list[str], list[str]]:
@@ -380,11 +424,41 @@ def run_pass(cfg: Config) -> tuple[list[str], list[str]]:
     return published, added
 
 
+def _start_peer_server(cfg: Config) -> peer.PeerServer | None:
+    try:
+        server = peer.PeerServer(cfg.sync_dir, cfg.peer_port)
+    except OSError as e:
+        logger.warning("not serving files to other PCs: port %d is unavailable (%s)", cfg.peer_port, e)
+        return None
+    server.start()
+    return server
+
+
+def _peer_pass(cfg: Config, store: Store, server: peer.PeerServer | None) -> None:
+    """Publish this PC's address, make sure the token exists, and refresh what can be served."""
+    try:
+        peer.ensure_token(cfg.sync_dir)
+    except Exception as e:
+        logger.warning("peer token not ready: %s", e)
+    try:
+        peer.write_self(cfg.sync_dir, cfg.host, cfg.peer_port)
+    except Exception:
+        logger.exception("could not write this PC's peer address")
+    if server is not None:
+        try:
+            server.set_index(peer.build_serve_index(cfg, store))
+        except Exception:
+            logger.exception("could not refresh the list of files served to other PCs")
+
+
 def run_forever(cfg: Config) -> None:
     """Run publish + install passes every cfg.poll_seconds until killed."""
     setup_logging(paths.data_dir() / "modpack-sync.log")
     logger.info("modpack-sync starting: sync dir %s, host %s, every %ss", cfg.sync_dir, cfg.host, cfg.poll_seconds)
+    store = Store(cfg.sync_dir)
+    server = _start_peer_server(cfg)
     while True:
+        _peer_pass(cfg, store, server)
         try:
             run_pass(cfg)
         except Exception:

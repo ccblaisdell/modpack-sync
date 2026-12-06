@@ -52,8 +52,8 @@ class FakeStore:
 
     def publish(self, defn: PackDefinition) -> Path:
         for entry in defn.files:
-            if (entry.url is None) == (entry.data is None):
-                raise ValueError("needs exactly one of url / data")
+            if [entry.url is not None, entry.data is not None, entry.peer].count(True) != 1:
+                raise ValueError("needs exactly one of url / data / peer")
         self.defs.setdefault(defn.pack_id, []).append(defn)
         self.published.append(defn)
         return Path(f"packs/{defn.pack_id}/{defn.revision}.json")
@@ -192,7 +192,7 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(latest.origin_host, "sam")
         self.assertEqual(latest.origin_launcher, "modrinth")
 
-    def test_definition_embeds_small_files_and_records_skips(self) -> None:
+    def test_definition_embeds_small_files_and_marks_jars_as_peer_entries(self) -> None:
         game = make_game_dir(
             self.root / "inst" / "mix",
             {"config/a.json": b'{"a": 1}', "mods/unknown.jar": b"jar with no public url"},
@@ -204,8 +204,9 @@ class PublishTests(unittest.TestCase):
         defn = self.store.latest(inst.pack_id)
         by_path = {f.path: f for f in defn.files}
         self.assertEqual(by_path["config/a.json"].inline_bytes(), b'{"a": 1}')
-        self.assertNotIn("mods/unknown.jar", by_path)
-        self.assertEqual(defn.skipped, ["mods/unknown.jar"])
+        self.assertTrue(by_path["mods/unknown.jar"].peer)
+        self.assertIsNone(by_path["mods/unknown.jar"].url)
+        self.assertEqual(defn.skipped, [])
         self.assertEqual(defn.source_modified, OLD)
 
     def test_in_use_instance_is_skipped(self) -> None:
