@@ -54,6 +54,8 @@ type Service struct {
 	mu       sync.Mutex
 	results  []pack.SyncResult
 	notified map[string]bool // "pack|version|instance" waiting notices already shown
+
+	notifyWG sync.WaitGroup // notifications in flight (tests wait on it)
 }
 
 // New returns a Service. It does not start the loop; call Run.
@@ -129,6 +131,8 @@ func (s *Service) SyncNow() {
 
 // pass runs one sync, shows notifications for what it did, and flushes pokes.
 func (s *Service) pass(ctx context.Context) {
+	start := time.Now()
+	defer func() { s.opts.Logger.Info("sync pass", "took", time.Since(start).Round(time.Millisecond)) }()
 	results, err := pack.Sync(ctx, s.cli, s.opts.Launchers(), pack.SyncOptions{
 		ImportsDir: s.opts.ImportsDir,
 		Running:    s.opts.Running,
@@ -193,10 +197,24 @@ func installedBody(r pack.SyncResult) string {
 	return body
 }
 
+// notify shows a notification without holding up the sync loop: on Windows the
+// toast runs through PowerShell, which can take many seconds or hang.
 func (s *Service) notify(body string) {
-	if err := s.opts.Notifier.Notify(NotifyTitle, body); err != nil {
-		s.opts.Logger.Warn("cannot show notification", "err", err)
-	}
+	s.opts.Logger.Info("notify", "body", body)
+	s.notifyWG.Add(1)
+	go func() {
+		defer s.notifyWG.Done()
+		done := make(chan error, 1)
+		go func() { done <- s.opts.Notifier.Notify(NotifyTitle, body) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				s.opts.Logger.Warn("cannot show notification", "err", err)
+			}
+		case <-time.After(time.Minute):
+			s.opts.Logger.Warn("notification timed out", "body", body)
+		}
+	}()
 }
 
 // State is what GET /api/state returns.

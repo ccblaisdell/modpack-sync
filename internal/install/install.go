@@ -381,11 +381,21 @@ func installWindows(p Paths, target string, run Runner, out io.Writer) error {
 		fmt.Fprintln(out, "shortcut:", desk)
 	}
 
-	// Start it now as well, hidden, so the user does not have to sign out first.
-	if output, err := run("powershell", "-NoProfile", "-NonInteractive", "-Command",
-		"Start-Process -FilePath "+psQuote(target)+" -ArgumentList 'run' -WindowStyle Hidden"); err != nil {
-		return fmt.Errorf("starting Pack Share: %w: %s", err, strings.TrimSpace(string(output)))
+	// Start it now as well, so the user does not have to sign out first. A one-off
+	// interactive scheduled task starts it in the signed-in user's desktop session
+	// even when install runs over SSH, where Start-Process would die with the session.
+	const task = "PackShareStartNow"
+	if output, err := run("schtasks", "/create", "/tn", task, "/tr", `"`+target+`" run`,
+		"/sc", "once", "/st", "23:59", "/it", "/f"); err != nil {
+		fmt.Fprintf(out, "could not start Pack Share now (it will start at next sign-in): %v: %s\n", err, strings.TrimSpace(string(output)))
+		return nil
 	}
+	if output, err := run("schtasks", "/run", "/tn", task); err != nil {
+		fmt.Fprintf(out, "could not start Pack Share now (it will start at next sign-in): %v: %s\n", err, strings.TrimSpace(string(output)))
+	} else {
+		fmt.Fprintln(out, "started Pack Share")
+	}
+	_, _ = run("schtasks", "/delete", "/tn", task, "/f")
 	return nil
 }
 

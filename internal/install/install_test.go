@@ -335,7 +335,7 @@ func TestWindowsInstallAndUninstall(t *testing.T) {
 			t.Errorf("Startup shortcut script missing %q: %s", want, lnkScript)
 		}
 	}
-	if !fr.called("Start-Process -FilePath '" + appExe + "' -ArgumentList 'run' -WindowStyle Hidden") {
+	if !fr.called(`schtasks /create /tn PackShareStartNow /tr "`+appExe+`" run /sc once /st 23:59 /it /f`) || !fr.called("schtasks /run /tn PackShareStartNow") {
 		t.Errorf("service not started: %v", fr.calls)
 	}
 

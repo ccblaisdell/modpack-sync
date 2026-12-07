@@ -207,6 +207,7 @@ func TestNotificationsForInstallWaitAndUpdate(t *testing.T) {
 
 	r.publishCF("Skyblock", "first", mods)
 	r.svc.pass(r.ctx)
+	r.svc.notifyWG.Wait()
 	if r.contains("Skyblock v1 installed: first") != 1 {
 		t.Fatalf("install notices = %q", r.notes)
 	}
@@ -217,7 +218,9 @@ func TestNotificationsForInstallWaitAndUpdate(t *testing.T) {
 	mods["mods/create.jar"] = "create v2"
 	r.publishCF("Skyblock", "second", mods)
 	r.svc.pass(r.ctx)
+	r.svc.notifyWG.Wait()
 	r.svc.pass(r.ctx)
+	r.svc.notifyWG.Wait()
 	if n := r.contains("Skyblock v2 will install after you close Minecraft"); n != 1 {
 		t.Fatalf("waiting notices = %d, notes %q", n, r.notes)
 	}
@@ -225,6 +228,7 @@ func TestNotificationsForInstallWaitAndUpdate(t *testing.T) {
 	// Minecraft closed: the update installs and says so.
 	r.minecraft = false
 	r.svc.pass(r.ctx)
+	r.svc.notifyWG.Wait()
 	if r.contains("Skyblock v2 installed: second") != 1 {
 		t.Fatalf("update notices = %q", r.notes)
 	}
@@ -237,6 +241,7 @@ func TestModrinthShellNoticeOnceThenPoke(t *testing.T) {
 
 	// First pass offers the shell .mrpack, with one notice.
 	r.svc.pass(r.ctx)
+	r.svc.notifyWG.Wait()
 	shell := pack.ShellMRPackPath(r.imports, "Vanilla Plus")
 	if _, err := os.Stat(shell); err != nil {
 		t.Fatalf("shell not written: %v", err)
@@ -245,6 +250,7 @@ func TestModrinthShellNoticeOnceThenPoke(t *testing.T) {
 		t.Fatalf("shell notices = %q", r.notes)
 	}
 	r.svc.pass(r.ctx)
+	r.svc.notifyWG.Wait()
 	if r.contains("ready to add to Modrinth") != 1 {
 		t.Fatalf("shell notice repeated: %q", r.notes)
 	}
@@ -254,6 +260,7 @@ func TestModrinthShellNoticeOnceThenPoke(t *testing.T) {
 	dir := r.pretendImported("Vanilla Plus", packID, 1)
 	r.publishMR("Vanilla Plus", "added x2", map[string]string{"mods/x.jar": "x1", "mods/y.jar": "y"})
 	r.svc.pass(r.ctx)
+	r.svc.notifyWG.Wait()
 	if r.contains("Vanilla Plus v2 installed: added x2") != 1 {
 		t.Fatalf("modrinth update notices = %q", r.notes)
 	}
@@ -267,6 +274,7 @@ func TestModrinthShellNoticeOnceThenPoke(t *testing.T) {
 	// The Modrinth App starts: the next pass pokes the folder and forgets it.
 	r.appRunning = true
 	r.svc.pass(r.ctx)
+	r.svc.notifyWG.Wait()
 	if got := r.svc.poker.Pending(); len(got) != 0 {
 		t.Fatalf("pokes still pending after the app started: %v", got)
 	}
@@ -280,6 +288,7 @@ func TestStateAPIReportsPacksAndLocalInstances(t *testing.T) {
 	r := newRig(t)
 	r.publishCF("Skyblock", "first", map[string]string{"mods/create.jar": "c"})
 	r.svc.pass(r.ctx)
+	r.svc.notifyWG.Wait()
 
 	resp, err := http.Get(r.ui + "/api/state")
 	if err != nil {

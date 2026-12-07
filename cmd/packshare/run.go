@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -58,6 +59,19 @@ func cmdRun(args []string, stdout io.Writer) error {
 			return nil
 		}
 		return fmt.Errorf("cannot serve the UI on %s: %w", desktop.Addr, err)
+	}
+
+	// Log to a file next to the program as well as stderr: the background copy
+	// has no console on Windows, and launchd output is easy to lose on macOS.
+	if exe, err := os.Executable(); err == nil {
+		logPath := filepath.Join(filepath.Dir(exe), "packshare.log")
+		if st, err := os.Stat(logPath); err == nil && st.Size() > 5<<20 {
+			_ = os.Rename(logPath, logPath+".old")
+		}
+		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+			defer f.Close()
+			slog.SetDefault(slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, f), nil)))
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
