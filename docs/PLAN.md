@@ -55,6 +55,14 @@ Synced paths: `mods/`, `config/`, `defaultconfigs/`, `kubejs/`, `resourcepacks/`
 - **Modrinth App** (0.21.6) tracks every file in `app.db` (SQLite): `instances`, `instance_files(relative_path, sha1, missing…)`, `instance_content_entries`, `instance_content_sets(game_version, loader…)`, `instance_links`. The schema is new and complex, so writing to it directly is fragile across app updates. The `missing` column hints that the app re-scans the disk. That needs testing.
 - **CurseForge App**: `Instances/<name>/minecraftinstance.json` is the only record (`installedAddons[]`, `baseModLoader`, `gameVersion`). CurseForge support says files added by hand show up as "local" mods. They still load; they just have no metadata.
 
+## M0 experiment results (Mac, 2026-12-06; files/DB only, UI not yet eyeballed)
+
+- **Modrinth App**: no rescan on open and none while idle. While the app is running, its **file watcher** rescans within about 2 s of any change in `mods/`. A full rescan picks up earlier offline edits too. New jars get `instance_files` rows (correct sha1) but no `content_entries`, so they're "local" content with no project link. Removed jars keep their row with `missing=1`. Nothing was re-downloaded. `open -a "Modrinth App" x.mrpack` did NOT import (the app exited immediately, no dialog).
+  → Likely approach: write files while the app is running and the game isn't, or poke `mods/` after the app starts to trigger the watcher. Never write the DB.
+- **CurseForge App**: opening the app did not rescan. `minecraftinstance.json` was byte-identical, the added jar was not registered, and the removed jar's entry stayed. A copied instance folder with a new name/guid/installPath was auto-imported into its registry (`GameInstances/MinecraftGameInstance.json`).
+  → Likely approach: write the files AND `installedAddons`. The publisher's own `installedAddons` entries are copied verbatim into the manifest (`launcher_meta`) and re-pathed on the subscriber, so no CurseForge API key is needed. First-time install = write a new instance folder.
+- **Windows**: colby has both apps (default paths; Modrinth app.db ~670 MB). rory has only CurseForge (Modrinth uninstalled). Both have tar.exe and PowerShell 5.1.
+
 ## Milestones
 
 - **M0 — launcher write experiment** (blocking). Use throwaway instances on the Mac. With the app closed, add, remove and replace jars on disk, then reopen the app and check the DB or JSON and the UI. Also test what happens when the loader or Minecraft version changes. Outcome: "files only" vs "files + metadata" vs "re-import" per launcher.
