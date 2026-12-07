@@ -3,6 +3,8 @@ package modrinthdb
 import (
 	"bytes"
 	"database/sql"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -217,14 +219,123 @@ func TestReadDBRejectsWrites(t *testing.T) {
 	}
 }
 
-func TestCacheHoldsResultForTTL(t *testing.T) {
+// fakeFiles is a data folder that exists only in memory: the stat and read
+// functions of a Cache are faked over it, and reads are counted.
+type fakeFiles struct {
+	files map[string]fakeFile // path -> stamp; a missing path has no entry
+	reads int
+	err   error // if set, reads fail with it
+	info  map[string]Info
+}
+
+type fakeFile struct {
+	size  int64
+	mtime time.Time
+}
+
+func (f *fakeFiles) stat(path string) (int64, time.Time, error) {
+	ff, ok := f.files[path]
+	if !ok {
+		return 0, time.Time{}, &fs.PathError{Op: "stat", Path: path, Err: fs.ErrNotExist}
+	}
+	return ff.size, ff.mtime, nil
+}
+
+func (f *fakeFiles) read(string) (map[string]Info, error) {
+	f.reads++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.info, nil
+}
+
+func TestCacheRereadsOnlyWhenDatabaseFilesChange(t *testing.T) {
+	const dir = "/data"
+	db := filepath.Join(dir, DBFile)
+	wal := filepath.Join(dir, DBFile+"-wal")
+	t0 := time.Unix(1_000_000, 0)
+	f := &fakeFiles{
+		files: map[string]fakeFile{db: {size: 100, mtime: t0}},
+		info:  map[string]Info{"one": {Minecraft: "1.20.1", Loader: "fabric", LoaderVersion: "0.19.5"}},
+	}
+	c := &Cache{Stat: f.stat, Read: f.read}
+
+	get := func(want int) {
+		t.Helper()
+		got, err := c.Instances(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got["one"].Minecraft != "1.20.1" {
+			t.Fatalf("got %+v", got)
+		}
+		if f.reads != want {
+			t.Fatalf("reads = %d, want %d", f.reads, want)
+		}
+	}
+
+	get(1) // first call reads
+	get(1) // unchanged: served from the cache, however long it has been
+	get(1)
+
+	f.files[db] = fakeFile{size: 100, mtime: t0.Add(time.Minute)} // same size, newer mtime
+	get(2)
+	get(2)
+
+	f.files[db] = fakeFile{size: 180, mtime: t0.Add(time.Minute)} // size changed
+	get(3)
+
+	f.files[wal] = fakeFile{size: 4096, mtime: t0.Add(2 * time.Minute)} // WAL appeared
+	get(4)
+
+	f.files[wal] = fakeFile{size: 8192, mtime: t0.Add(2 * time.Minute)} // WAL grew
+	get(5)
+	get(5)
+
+	delete(f.files, wal) // WAL checkpointed and removed
+	get(6)
+}
+
+func TestCacheDoesNotCacheErrors(t *testing.T) {
+	const dir = "/data"
+	f := &fakeFiles{
+		files: map[string]fakeFile{filepath.Join(dir, DBFile): {size: 1, mtime: time.Unix(1, 0)}},
+		err:   errors.New("database is locked"),
+	}
+	c := &Cache{Stat: f.stat, Read: f.read}
+	if _, err := c.Instances(dir); err == nil {
+		t.Fatal("expected the read error")
+	}
+	f.err = nil
+	f.info = map[string]Info{"one": {Minecraft: "1.20.1"}}
+	got, err := c.Instances(dir) // the files did not change, but the failed read is retried
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["one"].Minecraft != "1.20.1" || f.reads != 2 {
+		t.Fatalf("got %+v after %d reads", got, f.reads)
+	}
+}
+
+func TestCacheStatErrorSkipsRead(t *testing.T) {
+	f := &fakeFiles{files: map[string]fakeFile{}}
+	c := &Cache{Stat: func(string) (int64, time.Time, error) {
+		return 0, time.Time{}, errors.New("permission denied")
+	}, Read: f.read}
+	if _, err := c.Instances("/data"); err == nil {
+		t.Fatal("expected the stat error")
+	}
+	if f.reads != 0 {
+		t.Fatalf("read after a stat error: %d", f.reads)
+	}
+}
+
+func TestCacheWithRealDatabase(t *testing.T) {
 	dir, db := newDataDir(t, false)
 	addInstance(t, db, "i1", "one", "cs1")
 	addSet(t, db, "cs1", "i1", "1.20.1", "fabric", "0.19.5", 1)
 
-	now := time.Unix(1_000_000, 0)
-	c := &Cache{Now: func() time.Time { return now }}
-
+	c := &Cache{}
 	first, err := c.Instances(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -232,28 +343,21 @@ func TestCacheHoldsResultForTTL(t *testing.T) {
 	if first["one"].Minecraft != "1.20.1" {
 		t.Fatalf("first read: %+v", first)
 	}
-
-	// Change the version in the database. Within 60 s the cached value is returned.
-	mustExec(t, db, `UPDATE instance_content_sets SET game_version = '1.21.1' WHERE id = 'cs1'`)
-	now = now.Add(59 * time.Second)
-	cached, err := c.Instances(dir)
+	again, err := c.Instances(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cached["one"].Minecraft != "1.20.1" {
-		t.Fatalf("expected the cached 1.20.1 within the TTL, got %+v", cached)
+	if again["one"].Minecraft != "1.20.1" {
+		t.Fatalf("cached read: %+v", again)
 	}
 
-	// After the TTL the database is read again.
-	now = now.Add(2 * time.Second)
+	// A change to the database is seen on the next call.
+	mustExec(t, db, `UPDATE instance_content_sets SET game_version = '1.21.1' WHERE id = 'cs1'`)
 	fresh, err := c.Instances(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fresh["one"].Minecraft != "1.21.1" {
-		t.Fatalf("expected a fresh read after the TTL, got %+v", fresh)
-	}
-	if CacheTTL != 60*time.Second {
-		t.Fatalf("CacheTTL = %v, want 60s", CacheTTL)
+		t.Fatalf("expected the change after a write, got %+v", fresh)
 	}
 }

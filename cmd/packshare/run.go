@@ -49,8 +49,13 @@ func cmdRun(args []string, stdout io.Writer) error {
 	ln, err := net.Listen("tcp", desktop.Addr)
 	if err != nil {
 		if desktop.UIRunning(url) {
-			fmt.Fprintln(stdout, "Pack Share is already running; opening it.")
-			return desktop.OpenURL(url)
+			// Autostart runs "run" at every login, so a second copy must not open a
+			// browser. Only --open, or the desktop shortcut, shows the window.
+			fmt.Fprintln(stdout, "Pack Share is already running at", url)
+			if *openUI {
+				return desktop.OpenURL(url)
+			}
+			return nil
 		}
 		return fmt.Errorf("cannot serve the UI on %s: %w", desktop.Addr, err)
 	}

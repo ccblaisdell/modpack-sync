@@ -1,9 +1,10 @@
 // Package modrinthdb reads the Minecraft version and mod loader of each Modrinth
 // App instance from the app's app.db.
 //
-// The database is never opened for writing. app.db (and its -wal and -shm files,
-// when present) is copied into a temp folder, the copy is opened read-only, and
-// the temp folder is deleted. Reads are cached for CacheTTL.
+// The database is never opened for writing. app.db (and its -wal file, when
+// present) is copied into a temp folder, the copy is opened read-only, and the
+// temp folder is deleted. The copy is only made when app.db or app.db-wal has
+// changed since the last read; otherwise the cached result is served.
 package modrinthdb
 
 import (
@@ -24,9 +25,6 @@ import (
 
 // DBFile is the Modrinth App's database, inside its data folder.
 const DBFile = "app.db"
-
-// CacheTTL is how long a read of app.db is reused.
-const CacheTTL = 60 * time.Second
 
 // Info is the game version and loader that an instance uses.
 type Info struct {
@@ -184,43 +182,85 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-// Cache remembers ReadDB results for TTL. The zero value is ready to use, with
-// CacheTTL and the real clock. Callers must not modify the maps it returns.
+// StatFunc reports a file's size and modification time. A missing file's error
+// satisfies errors.Is(err, fs.ErrNotExist).
+type StatFunc func(path string) (size int64, mtime time.Time, err error)
+
+func osStat(path string) (int64, time.Time, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	return fi.Size(), fi.ModTime(), nil
+}
+
+// Cache keeps the result of a read of app.db and reuses it until app.db or
+// app.db-wal changes size or modification time. Nothing is copied while the
+// files are unchanged, however long that is. The zero value is ready to use.
+// Callers must not modify the maps it returns.
 type Cache struct {
-	TTL time.Duration    // zero means CacheTTL
-	Now func() time.Time // nil means time.Now
+	// Stat reports the size and mtime of a database file. Nil means os.Stat.
+	Stat StatFunc
+	// Read loads the database. Nil means ReadDB, which copies it first.
+	Read func(dataDir string) (map[string]Info, error)
 
 	mu      sync.Mutex
 	entries map[string]cacheEntry
 }
 
 type cacheEntry struct {
-	at    time.Time
-	infos map[string]Info
-	err   error
+	signature string
+	infos     map[string]Info
 }
 
-// Instances returns ReadDB(dataDir), reusing a result read less than TTL ago.
-func (c *Cache) Instances(dataDir string) (map[string]Info, error) {
-	now := c.Now
-	if now == nil {
-		now = time.Now
+// signature identifies the state of the database files in dataDir.
+func (c *Cache) signature(dataDir string) (string, error) {
+	stat := c.Stat
+	if stat == nil {
+		stat = osStat
 	}
-	ttl := c.TTL
-	if ttl == 0 {
-		ttl = CacheTTL
+	var b strings.Builder
+	for _, name := range []string{DBFile, DBFile + "-wal"} {
+		size, mtime, err := stat(filepath.Join(dataDir, name))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			fmt.Fprintf(&b, "%s:missing;", name)
+		case err != nil:
+			return "", err
+		default:
+			fmt.Fprintf(&b, "%s:%d:%d;", name, size, mtime.UnixNano())
+		}
+	}
+	return b.String(), nil
+}
+
+// Instances returns ReadDB(dataDir), or the cached result if the database files
+// have not changed since it was read. Errors are not cached, so the next call tries again.
+func (c *Cache) Instances(dataDir string) (map[string]Info, error) {
+	// The signature is taken before the read: a write during the read makes the
+	// next call read again.
+	sig, err := c.signature(dataDir)
+	if err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if e, ok := c.entries[dataDir]; ok && now().Sub(e.at) < ttl {
-		return e.infos, e.err
+	if e, ok := c.entries[dataDir]; ok && e.signature == sig {
+		return e.infos, nil
 	}
-	infos, err := ReadDB(dataDir)
+	read := c.Read
+	if read == nil {
+		read = ReadDB
+	}
+	infos, err := read(dataDir)
+	if err != nil {
+		return nil, err
+	}
 	if c.entries == nil {
 		c.entries = map[string]cacheEntry{}
 	}
-	c.entries[dataDir] = cacheEntry{at: now(), infos: infos, err: err}
-	return infos, err
+	c.entries[dataDir] = cacheEntry{signature: sig, infos: infos}
+	return infos, nil
 }
 
 var shared Cache

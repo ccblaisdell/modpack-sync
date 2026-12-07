@@ -118,7 +118,8 @@ func TestDarwinInstallAndUninstall(t *testing.T) {
 		t.Errorf("plist differs from LaunchAgentPlist")
 	}
 	for _, want := range []string{"<string>com.packshare.app</string>", "<string>" + dest + "</string>",
-		"<string>run</string>", "<key>RunAtLoad</key>\n\t<true/>", "<key>KeepAlive</key>\n\t<true/>"} {
+		"<string>run</string>", "<key>RunAtLoad</key>\n\t<true/>",
+		"<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>"} {
 		if !strings.Contains(plist, want) {
 			t.Errorf("plist missing %q", want)
 		}
@@ -378,6 +379,27 @@ func TestPlistAndNamesAreEscaped(t *testing.T) {
 	}
 	if got := psQuote("it's"); got != "'it''s'" {
 		t.Errorf("psQuote = %s", got)
+	}
+}
+
+// TestAutostartNeverOpensBrowser checks that every autostart entry runs "run"
+// without --open, since only --open or the desktop shortcut may show the window.
+func TestAutostartNeverOpensBrowser(t *testing.T) {
+	for name, text := range map[string]string{
+		"plist":         LaunchAgentPlist("/x/packshare"),
+		"systemd":       SystemdUnit("/x/packshare"),
+		"xdg autostart": AutostartEntry("/x/packshare"),
+		"startup lnk":   startupShortcutScript(`C:\s\Pack Share.lnk`, `C:\a\packshare-app.exe`, `C:\a`),
+	} {
+		if strings.Contains(text, "--open") || strings.Contains(text, "OpenURL") {
+			t.Errorf("%s opens a browser at login: %s", name, text)
+		}
+		if !strings.Contains(text, "run") {
+			t.Errorf("%s does not run the app: %s", name, text)
+		}
+	}
+	if !strings.Contains(startupShortcutScript("l", "t", "d"), "$s.Arguments = 'run'") {
+		t.Error("Startup shortcut does not pass run")
 	}
 }
 
