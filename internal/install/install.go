@@ -311,9 +311,9 @@ func LaunchAgentPlist(program string) string {
 		<false/>
 	</dict>
 	<key>StandardOutPath</key>
-	<string>` + xmlEscape(filepath.Join(filepath.Dir(program), "packshare.log")) + `</string>
+	<string>` + xmlEscape(filepath.Join(filepath.Dir(program), "launchd.log")) + `</string>
 	<key>StandardErrorPath</key>
-	<string>` + xmlEscape(filepath.Join(filepath.Dir(program), "packshare.log")) + `</string>
+	<string>` + xmlEscape(filepath.Join(filepath.Dir(program), "launchd.log")) + `</string>
 </dict>
 </plist>
 `)

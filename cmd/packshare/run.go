@@ -70,7 +70,7 @@ func cmdRun(args []string, stdout io.Writer) error {
 		}
 		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
 			defer f.Close()
-			slog.SetDefault(slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, f), nil)))
+			slog.SetDefault(slog.New(slog.NewTextHandler(bestEffortWriter{f, os.Stderr}, nil)))
 		}
 	}
 
@@ -98,4 +98,16 @@ func cmdRun(args []string, stdout io.Writer) error {
 		return err
 	}
 	return nil
+}
+
+// bestEffortWriter writes to every writer and ignores their errors. The
+// windowless Windows build has no valid stderr, and io.MultiWriter would stop
+// at that error before reaching the log file.
+type bestEffortWriter []io.Writer
+
+func (w bestEffortWriter) Write(p []byte) (int, error) {
+	for _, x := range w {
+		_, _ = x.Write(p)
+	}
+	return len(p), nil
 }
