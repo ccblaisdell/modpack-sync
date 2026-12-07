@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/ccblaisdell/modpack-sync/internal/client"
+	"github.com/ccblaisdell/modpack-sync/internal/desktop"
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
 	"github.com/ccblaisdell/modpack-sync/internal/pack"
 )
@@ -27,6 +28,8 @@ func main() {
 
 func usage(w io.Writer) {
 	fmt.Fprint(w, `usage:
+  packshare                  same as "run"
+  packshare run [--open] [--config FILE]
   packshare instances
   packshare publish --server URL --instance "<launcher>/<name>" [--token T] [--pack-id ID]
                     [--note "..."] [--minecraft 1.20.1] [--loader fabric[:0.16.9]]
@@ -37,11 +40,13 @@ func usage(w io.Writer) {
 }
 
 func run(args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 {
-		usage(stderr)
-		return errors.New("missing command")
+	// With no command, or only flags, start the app.
+	if len(args) == 0 || (strings.HasPrefix(args[0], "-") && args[0] != "-h" && args[0] != "--help") {
+		args = append([]string{"run"}, args...)
 	}
 	switch args[0] {
+	case "run":
+		return cmdRun(args[1:], stdout)
 	case "instances":
 		return cmdInstances(stdout)
 	case "publish":
@@ -82,25 +87,7 @@ func cmdInstances(stdout io.Writer) error {
 
 // findInstance resolves "<launcher>/<name>" against the local launchers.
 func findInstance(ref string) (launcher.Instance, error) {
-	ln, name, ok := strings.Cut(ref, "/")
-	if !ok || name == "" {
-		return launcher.Instance{}, fmt.Errorf("instance %q must look like <launcher>/<name>", ref)
-	}
-	for _, l := range launchers() {
-		if l.Name() != ln {
-			continue
-		}
-		insts, err := l.Instances()
-		if err != nil {
-			return launcher.Instance{}, err
-		}
-		for _, inst := range insts {
-			if inst.Name == name {
-				return inst, nil
-			}
-		}
-	}
-	return launcher.Instance{}, fmt.Errorf("no %s instance named %q", ln, name)
+	return launcher.Find(launchers(), ref)
 }
 
 // serverFlags adds the --server and --token flags, with environment fallbacks.
@@ -161,9 +148,20 @@ func cmdSync(args []string, stdout io.Writer) error {
 	if *server == "" {
 		return errors.New("sync needs --server (or $PACKSHARE_SERVER)")
 	}
+	imports, err := desktop.DefaultImportsDir()
+	if err != nil {
+		return err
+	}
 	c := client.New(*server, *token)
-	return pack.Sync(context.Background(), c, launchers(), pack.SyncOptions{
-		DryRun: *dryRun,
-		Out:    stdout,
+	results, err := pack.Sync(context.Background(), c, launchers(), pack.SyncOptions{
+		DryRun:     *dryRun,
+		ImportsDir: imports,
 	})
+	if err != nil {
+		return err
+	}
+	for _, r := range results {
+		fmt.Fprintln(stdout, r.Line())
+	}
+	return nil
 }

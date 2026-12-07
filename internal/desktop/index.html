@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pack Share</title>
+<style>
+:root {
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --ink: #1d2330;
+  --muted: #5d6679;
+  --line: #dfe3ea;
+  --accent: #2f6fdc;
+  --accent-ink: #ffffff;
+  --good: #1e8a4c;
+  --good-bg: #e2f5ea;
+  --busy: #2f6fdc;
+  --busy-bg: #e3ecfb;
+  --wait: #9a6100;
+  --wait-bg: #fdf0d5;
+  --todo: #7a4fc2;
+  --todo-bg: #efe7fb;
+  --bad: #b42318;
+  --bad-bg: #fde4e1;
+  --idle: #5d6679;
+  --idle-bg: #eceef2;
+  --field: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181f;
+    --card: #1e232d;
+    --ink: #e8ebf1;
+    --muted: #9aa3b5;
+    --line: #2f3643;
+    --accent: #6d9cf0;
+    --accent-ink: #10131a;
+    --good: #5fd08c;
+    --good-bg: #1d3b2b;
+    --busy: #8ab4f8;
+    --busy-bg: #1f2e47;
+    --wait: #f2c46d;
+    --wait-bg: #3d3420;
+    --todo: #c3a5f3;
+    --todo-bg: #33284a;
+    --bad: #ff8a80;
+    --bad-bg: #4a2321;
+    --idle: #9aa3b5;
+    --idle-bg: #2a303b;
+    --field: #161a22;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181f;
+  --card: #1e232d;
+  --ink: #e8ebf1;
+  --muted: #9aa3b5;
+  --line: #2f3643;
+  --accent: #6d9cf0;
+  --accent-ink: #10131a;
+  --good: #5fd08c;
+  --good-bg: #1d3b2b;
+  --busy: #8ab4f8;
+  --busy-bg: #1f2e47;
+  --wait: #f2c46d;
+  --wait-bg: #3d3420;
+  --todo: #c3a5f3;
+  --todo-bg: #33284a;
+  --bad: #ff8a80;
+  --bad-bg: #4a2321;
+  --idle: #9aa3b5;
+  --idle-bg: #2a303b;
+  --field: #161a22;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-size: 28px; margin: 0; }
+h2 { font-size: 20px; margin: 32px 0 6px; }
+.lead { color: var(--muted); margin: 4px 0 14px; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  margin: 12px 0;
+}
+.row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.name { font-size: 19px; font-weight: 650; margin: 0; }
+.meta { color: var(--muted); font-size: 14px; }
+.note { margin: 8px 0 0; }
+.badge {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 3px 11px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.s-up-to-date { color: var(--good); background: var(--good-bg); }
+.s-updating { color: var(--busy); background: var(--busy-bg); }
+.s-waiting-for-game { color: var(--wait); background: var(--wait-bg); }
+.s-needs-modrinth-import { color: var(--todo); background: var(--todo-bg); }
+.s-not-installed { color: var(--idle); background: var(--idle-bg); }
+.s-error { color: var(--bad); background: var(--bad-bg); }
+.steps { margin: 12px 0 0; padding-left: 20px; }
+.steps li { margin: 4px 0; }
+.hint { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+.grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
+label { font-size: 14px; color: var(--muted); display: block; }
+input, select, textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  width: 100%;
+}
+input:focus, select:focus { outline: 3px solid var(--accent); outline-offset: 1px; }
+button {
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 16px;
+  cursor: pointer;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+.empty { color: var(--muted); padding: 12px 0; }
+.banner {
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 12px 0;
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  background: var(--ink); color: var(--bg);
+  padding: 10px 16px; border-radius: 10px; max-width: calc(100% - 32px);
+  box-shadow: 0 6px 20px rgba(0,0,0,.2);
+}
+.hidden { display: none !important; }
+.local-extra { margin-top: 8px; }
+.local-extra summary { color: var(--muted); cursor: pointer; }
+@media (min-width: 640px) {
+  .grid.two { grid-template-columns: 1fr 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pack Share</h1>
+    <button class="secondary" id="check-now" type="button">Check now</button>
+  </header>
+  <p class="lead" id="server-line">Connecting to your home server…</p>
+  <div id="banner" class="banner hidden"></div>
+
+  <h2>Shared packs</h2>
+  <p class="lead">Packs your family has shared. They update on this PC by themselves when Minecraft is closed.</p>
+  <div id="packs"></div>
+
+  <h2>Your packs on this PC</h2>
+  <p class="lead" id="publish-help">Write a short note about what changed, then press Publish to share it with everyone.</p>
+  <div id="local"></div>
+</main>
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var STATUS_TEXT = {
+    "up-to-date": "Up to date",
+    "updating": "Updating…",
+    "waiting-for-game": "Waiting for Minecraft to close",
+    "needs-modrinth-import": "Needs one step in Modrinth",
+    "not-installed": "Not on this PC",
+    "error": "Problem"
+  };
+
+  var LOADERS = ["fabric", "quilt", "forge", "neoforge"];
+  var localRows = new Map();
+  var lastState = null;
+
+  function el(tag, props, children) {
+    var node = document.createElement(tag);
+    if (props) {
+      Object.keys(props).forEach(function (k) {
+        if (k === "text") node.textContent = props[k];
+        else if (k === "class") node.className = props[k];
+        else if (k === "on") Object.keys(props.on).forEach(function (ev) { node.addEventListener(ev, props.on[ev]); });
+        else node.setAttribute(k, props[k]);
+      });
+    }
+    (children || []).forEach(function (c) { if (c) node.appendChild(c); });
+    return node;
+  }
+
+  function api(path, body) {
+    var opts = { method: body === undefined ? "GET" : "POST", headers: { "X-PackShare": "1" } };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    return fetch(path, opts).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error(j.error || ("request failed (" + r.status + ")"));
+        return j;
+      });
+    });
+  }
+
+  var toastTimer = null;
+  function toast(msg) {
+    var t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.add("hidden"); }, 4000);
+  }
+
+  function badge(status) {
+    return el("span", { class: "badge s-" + status, text: STATUS_TEXT[status] || status });
+  }
+
+  function launcherName(l) {
+    return l === "modrinth" ? "Modrinth App" : l === "curseforge" ? "CurseForge App" : l;
+  }
+
+  function renderPacks(state) {
+    var box = document.getElementById("packs");
+    box.textContent = "";
+    if (!state.packs.length) {
+      box.appendChild(el("p", { class: "empty", text: state.server_ok ? "No shared packs yet." : "Cannot reach the home server right now." }));
+      return;
+    }
+    state.packs.forEach(function (p) {
+      var card = el("div", { class: "card" });
+      card.appendChild(el("div", { class: "row-head" }, [
+        el("p", { class: "name", text: p.name + " · v" + p.version }),
+        badge(p.status)
+      ]));
+      var meta = "Shared by " + (p.published_by || "someone") + " · " + launcherName(p.launcher);
+      if (p.minecraft) meta += " · Minecraft " + p.minecraft;
+      card.appendChild(el("p", { class: "meta", text: meta }));
+      if (p.note) card.appendChild(el("p", { class: "note", text: "What changed: " + p.note }));
+      if (p.message && p.status === "error") card.appendChild(el("p", { class: "hint", text: p.message }));
+      if (p.status === "waiting-for-game") {
+        card.appendChild(el("p", { class: "hint", text: "This update will install when you close Minecraft." }));
+      }
+
+      if (p.status === "needs-modrinth-import") {
+        card.appendChild(el("p", { class: "hint", text: "To add this pack to the Modrinth App, do these steps once:" }));
+        card.appendChild(el("ol", { class: "steps" }, [
+          el("li", { text: "Open the Modrinth App." }),
+          el("li", { text: "Click + (Add instance)." }),
+          el("li", { text: "Click Import, then From file." }),
+          el("li", { text: "Choose the file from the Show file button below." }),
+        ]));
+        card.appendChild(el("p", { class: "hint", text: "Modrinth will say the pack is untrusted. That is expected, because it comes from your own home server." }));
+        if (p.import_path) {
+          card.appendChild(el("div", { class: "actions" }, [
+            el("button", {
+              type: "button", class: "secondary", text: "Show file",
+              on: { click: function () {
+                api("/api/reveal", { path: p.import_path }).catch(function (e) { toast(e.message); });
+              } }
+            })
+          ]));
+        }
+      }
+      box.appendChild(card);
+    });
+  }
+
+  function renderLocal(state) {
+    var box = document.getElementById("local");
+    var seen = new Set();
+    if (!state.local.length) {
+      box.textContent = "";
+      box.appendChild(el("p", { class: "empty", text: "No Minecraft packs found on this PC yet." }));
+      localRows.clear();
+      return;
+    }
+    if (box.firstChild && box.firstChild.classList && box.firstChild.classList.contains("empty")) box.textContent = "";
+
+    var publishOn = state.can_publish;
+    state.local.forEach(function (inst) {
+      seen.add(inst.instance);
+      var row = localRows.get(inst.instance);
+      if (!row) {
+        row = buildLocalRow(inst, publishOn);
+        localRows.set(inst.instance, row);
+        box.appendChild(row.card);
+      }
+      updateLocalRow(row, inst);
+    });
+    localRows.forEach(function (row, key) {
+      if (!seen.has(key)) {
+        row.card.remove();
+        localRows.delete(key);
+      }
+    });
+    document.getElementById("publish-help").textContent = publishOn
+      ? "Write a short note about what changed, then press Publish to share it with everyone."
+      : "Publishing is off on this PC. Add a publish_token to the Pack Share config file to share packs from here.";
+  }
+
+  // buildLocalRow creates the row once. Its text fields are kept across polls so typing is not lost.
+  function buildLocalRow(inst, publishOn) {
+    var noteInput = el("input", { type: "text", maxlength: "300", placeholder: "What changed? (for example: added Create)" });
+    var noteLabel = el("label", null, [el("span", { text: "Note" }), noteInput]);
+    var mcInput = el("input", { type: "text", placeholder: "1.21.1" });
+    var loaderSelect = el("select", null, LOADERS.map(function (l) { return el("option", { value: l, text: l }); }));
+    var loaderVersion = el("input", { type: "text", placeholder: "0.16.9" });
+    var extra = el("div", { class: "grid two local-extra hidden" }, [
+      el("label", null, [el("span", { text: "Minecraft version" }), mcInput]),
+      el("label", null, [el("span", { text: "Loader" }), loaderSelect]),
+      el("label", null, [el("span", { text: "Loader version" }), loaderVersion])
+    ]);
+    var publishBtn = el("button", { type: "button", text: "Publish" });
+    var sub = el("p", { class: "meta" });
+    var titleLine = el("p", { class: "name" });
+    var head = el("div", { class: "row-head" }, [titleLine, sub]);
+    var actions = el("div", { class: "actions" }, [publishBtn]);
+    var grid = el("div", { class: "grid" }, [noteLabel]);
+    var card = el("div", { class: "card" }, [head, grid, extra, actions]);
+
+    var row = { card: card, titleLine: titleLine, sub: sub, extra: extra, mcInput: mcInput, loaderSelect: loaderSelect,
+      loaderVersion: loaderVersion, noteInput: noteInput, publishBtn: publishBtn, instance: inst.instance };
+
+    publishBtn.addEventListener("click", function () {
+      var body = { instance: row.instance, note: noteInput.value.trim() };
+      if (!row.extra.classList.contains("hidden")) {
+        body.minecraft = mcInput.value.trim();
+        body.loader = loaderSelect.value;
+        body.loader_version = loaderVersion.value.trim();
+        if (!body.minecraft) { toast("Type the Minecraft version first, for example 1.21.1."); return; }
+      }
+      publishBtn.disabled = true;
+      publishBtn.textContent = "Publishing…";
+      api("/api/publish", body).then(function (res) {
+        noteInput.value = "";
+        toast("Published " + res.name + " as version " + res.version + ".");
+        refresh();
+      }).catch(function (e) {
+        toast(e.message);
+      }).finally(function () {
+        publishBtn.disabled = false;
+        publishBtn.textContent = "Publish";
+      });
+    });
+    if (!publishOn) {
+      publishBtn.classList.add("hidden");
+    }
+    return row;
+  }
+
+  function updateLocalRow(row, inst) {
+    row.titleLine.textContent = inst.name;
+    var parts = [launcherName(inst.launcher)];
+    if (inst.pack_id) {
+      parts.push("shared pack, installed v" + inst.installed_version);
+      if (inst.published_version) parts.push("latest v" + inst.published_version);
+    } else {
+      parts.push("not shared yet");
+    }
+    if (inst.minecraft) parts.push("Minecraft " + inst.minecraft);
+    row.sub.textContent = parts.join(" · ");
+    var needsVersions = inst.launcher === "modrinth" && !inst.minecraft;
+    row.extra.classList.toggle("hidden", !needsVersions);
+    if (needsVersions && inst.loader) row.loaderSelect.value = inst.loader;
+  }
+
+  function renderBanner(state) {
+    var b = document.getElementById("banner");
+    if (state.error) {
+      b.textContent = state.error + ". Shared packs will show up again when it is back.";
+      b.classList.remove("hidden");
+    } else {
+      b.classList.add("hidden");
+    }
+    document.getElementById("server-line").textContent = state.server_ok
+      ? "Connected to " + state.server
+      : "Home server is not reachable";
+  }
+
+  function refresh() {
+    return api("/api/state").then(function (state) {
+      lastState = state;
+      renderBanner(state);
+      renderPacks(state);
+      renderLocal(state);
+    }).catch(function (e) {
+      document.getElementById("server-line").textContent = "Cannot reach Pack Share: " + e.message;
+    });
+  }
+
+  document.getElementById("check-now").addEventListener("click", function () {
+    api("/api/sync-now", {}).then(function () {
+      toast("Checking for updates…");
+      setTimeout(refresh, 1500);
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  refresh();
+  setInterval(refresh, 5000);
+})();
+</script>
+</body>
+</html>

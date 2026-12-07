@@ -76,9 +76,7 @@ func TestEndToEndPublishAndSync(t *testing.T) {
 	subLaunchers := []launcher.Launcher{cfLauncher(subRoot)}
 	subDir := filepath.Join(subRoot, "Skyblock Adventure")
 	var out bytes.Buffer
-	if err := Sync(ctx, c, subLaunchers, SyncOptions{Out: &out, Running: never}); err != nil {
-		t.Fatal(err)
-	}
+	out.WriteString(runSync(t, ctx, c, subLaunchers, never))
 	if !strings.Contains(out.String(), "installed new instance") {
 		t.Fatalf("first sync output:\n%s", out.String())
 	}
@@ -114,9 +112,7 @@ func TestEndToEndPublishAndSync(t *testing.T) {
 	writeFile(t, subDir, "mods/player-own.jar", "mine")
 	busy := func(string) (bool, error) { return true, nil }
 	out.Reset()
-	if err := Sync(ctx, c, subLaunchers, SyncOptions{Out: &out, Running: busy}); err != nil {
-		t.Fatal(err)
-	}
+	out.WriteString(runSync(t, ctx, c, subLaunchers, busy))
 	if !strings.Contains(out.String(), "waiting, Minecraft is running") {
 		t.Errorf("busy sync output:\n%s", out.String())
 	}
@@ -127,9 +123,7 @@ func TestEndToEndPublishAndSync(t *testing.T) {
 	// Game closed: the update applies. The player's own jar survives, and the
 	// dropped config is deleted because the pack put it there.
 	out.Reset()
-	if err := Sync(ctx, c, subLaunchers, SyncOptions{Out: &out, Running: never}); err != nil {
-		t.Fatal(err)
-	}
+	out.WriteString(runSync(t, ctx, c, subLaunchers, never))
 	if !strings.Contains(out.String(), "updated") || !strings.Contains(out.String(), "from v1") {
 		t.Errorf("update sync output:\n%s", out.String())
 	}
@@ -139,9 +133,7 @@ func TestEndToEndPublishAndSync(t *testing.T) {
 
 	// Running the sync again finds nothing to do.
 	out.Reset()
-	if err := Sync(ctx, c, subLaunchers, SyncOptions{Out: &out, Running: never}); err != nil {
-		t.Fatal(err)
-	}
+	out.WriteString(runSync(t, ctx, c, subLaunchers, never))
 	if !strings.Contains(out.String(), "up to date") {
 		t.Errorf("third sync output:\n%s", out.String())
 	}
@@ -155,14 +147,26 @@ func TestEndToEndPublishAndSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := Sync(ctx, c, subLaunchers, SyncOptions{Out: &out, Running: never}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "Modrinth packs need a manual import") {
+	out.WriteString(runSync(t, ctx, c, subLaunchers, never))
+	if !strings.Contains(out.String(), "in the Modrinth App") {
 		t.Errorf("modrinth sync output:\n%s", out.String())
 	}
 }
 
 func removeFile(dir, rel string) error {
 	return os.Remove(filepath.Join(dir, filepath.FromSlash(rel)))
+}
+
+// runSync runs Sync with no Modrinth import folder and returns one line per result.
+func runSync(t *testing.T, ctx context.Context, c *client.Client, ls []launcher.Launcher, running func(string) (bool, error)) string {
+	t.Helper()
+	res, err := Sync(ctx, c, ls, SyncOptions{Running: running})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, r := range res {
+		lines = append(lines, r.Line())
+	}
+	return strings.Join(lines, "\n")
 }

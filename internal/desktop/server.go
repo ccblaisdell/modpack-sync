@@ -1,0 +1,132 @@
+package desktop
+
+import (
+	_ "embed"
+	"encoding/json"
+	"net/http"
+)
+
+//go:embed index.html
+var indexHTML []byte
+
+// Addr is where the UI listens. It is loopback only, so only this PC can reach it.
+const Addr = "127.0.0.1:47800"
+
+// DefaultHosts are the Host header values the real UI accepts.
+func DefaultHosts() []string {
+	return []string{"127.0.0.1:47800", "localhost:47800"}
+}
+
+// maxBodyBytes caps the JSON body of a POST.
+const maxBodyBytes = 64 << 10
+
+// requestHeader must be sent on every POST. A browser cannot send it cross-site
+// without a CORS preflight, which this server never grants.
+const requestHeader = "X-PackShare"
+
+type uiHandler struct {
+	svc     *Service
+	hosts   map[string]bool
+	origins map[string]bool
+	mux     *http.ServeMux
+}
+
+// Handler serves the UI page and its JSON API. hosts are the Host header values
+// it accepts, such as "127.0.0.1:47800". Requests with any other Host (DNS
+// rebinding) are refused. POSTs must carry the X-PackShare: 1 header, and an
+// Origin header, if sent, must be one of hosts' own origins.
+func Handler(svc *Service, hosts ...string) http.Handler {
+	h := &uiHandler{svc: svc, hosts: map[string]bool{}, origins: map[string]bool{}, mux: http.NewServeMux()}
+	for _, host := range hosts {
+		h.hosts[host] = true
+		h.origins["http://"+host] = true
+	}
+	h.mux.HandleFunc("GET /{$}", h.index)
+	h.mux.HandleFunc("GET /api/state", h.state)
+	h.mux.HandleFunc("POST /api/publish", h.guard(h.publish))
+	h.mux.HandleFunc("POST /api/reveal", h.guard(h.reveal))
+	h.mux.HandleFunc("POST /api/sync-now", h.guard(h.syncNow))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !h.hosts[r.Host] {
+			http.Error(w, "unknown host", http.StatusForbidden)
+			return
+		}
+		h.mux.ServeHTTP(w, r)
+	})
+}
+
+// guard refuses POSTs that a web page on another site could have sent.
+func (h *uiHandler) guard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get(requestHeader) != "1" {
+			writeError(w, http.StatusForbidden, "missing "+requestHeader+" header")
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && !h.origins[origin] {
+			writeError(w, http.StatusForbidden, "cross-site request refused")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (h *uiHandler) index(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(indexHTML)
+}
+
+func (h *uiHandler) state(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, h.svc.State(r.Context()))
+}
+
+func (h *uiHandler) publish(w http.ResponseWriter, r *http.Request) {
+	var req PublishRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	res, err := h.svc.Publish(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *uiHandler) reveal(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.Reveal(req.Path); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) syncNow(w http.ResponseWriter, r *http.Request) {
+	h.svc.SyncNow()
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "bad JSON body: "+err.Error())
+		return false
+	}
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}

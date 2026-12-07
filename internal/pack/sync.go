@@ -4,17 +4,89 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"log/slog"
 
 	"github.com/ccblaisdell/modpack-sync/internal/client"
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
 )
 
+// Outcome is what Sync did, or would do, for one pack (and one instance of it).
+type Outcome string
+
+const (
+	OutcomeUpToDate     Outcome = "up-to-date"
+	OutcomeUpdated      Outcome = "updated"
+	OutcomeInstalled    Outcome = "installed"
+	OutcomeWaiting      Outcome = "waiting-for-game"
+	OutcomeNeedsImport  Outcome = "needs-modrinth-import"
+	OutcomeNotInstalled Outcome = "not-installed"
+	OutcomeFailed       Outcome = "failed"
+	OutcomeWouldUpdate  Outcome = "would-update"
+	OutcomeWouldInstall Outcome = "would-install"
+)
+
+// SyncResult describes one pack's state on this PC after a Sync pass.
+type SyncResult struct {
+	PackID   string
+	Name     string
+	Launcher string
+	Version  int    // latest version on the server
+	Note     string // the latest version's note
+
+	Outcome Outcome
+	// Instance is "<launcher>/<name>" of the instance the result is about, if any.
+	Instance string
+	// Dir is the instance folder, set for updated, installed, waiting and would-update.
+	Dir string
+	// FromVersion is the version the instance had before this pass.
+	FromVersion int
+	// ImportPath is the shell .mrpack to import, set for needs-modrinth-import.
+	ImportPath string
+	// Created reports whether this pass wrote ImportPath (the first time it was offered).
+	Created bool
+	// Err is set for failed and not-installed results.
+	Err error
+}
+
+// Label is "<name> (<pack_id>) v<N>".
+func (r SyncResult) Label() string {
+	return fmt.Sprintf("%s (%s) v%d", r.Name, r.PackID, r.Version)
+}
+
+// Line is a one-line human description, for the command line and logs.
+func (r SyncResult) Line() string {
+	switch r.Outcome {
+	case OutcomeUpToDate:
+		return fmt.Sprintf("%s: %s is up to date", r.Label(), r.Instance)
+	case OutcomeUpdated:
+		return fmt.Sprintf("%s: updated %s from v%d: %s", r.Label(), r.Instance, r.FromVersion, r.Note)
+	case OutcomeInstalled:
+		return fmt.Sprintf("%s: installed new instance %s: %s", r.Label(), r.Instance, r.Note)
+	case OutcomeWaiting:
+		return fmt.Sprintf("%s: %s waiting, Minecraft is running", r.Label(), r.Instance)
+	case OutcomeNeedsImport:
+		return fmt.Sprintf("%s: not on this PC; import %s in the Modrinth App", r.Label(), r.ImportPath)
+	case OutcomeNotInstalled:
+		return fmt.Sprintf("%s: not on this PC; %v", r.Label(), r.Err)
+	case OutcomeWouldUpdate:
+		return fmt.Sprintf("%s: would update %s from v%d", r.Label(), r.Instance, r.FromVersion)
+	case OutcomeWouldInstall:
+		return fmt.Sprintf("%s: would install a new %s instance", r.Label(), r.Launcher)
+	default:
+		if r.Instance != "" {
+			return fmt.Sprintf("%s: %s failed: %v", r.Label(), r.Instance, r.Err)
+		}
+		return fmt.Sprintf("%s: %v", r.Label(), r.Err)
+	}
+}
+
 // SyncOptions controls Sync.
 type SyncOptions struct {
 	DryRun bool
-	Out    io.Writer
+	// ImportsDir receives shell .mrpack files for Modrinth packs this PC does not
+	// have yet. Empty means do not write them; the result still says an import is needed.
+	ImportsDir string
 	// Running reports whether Minecraft is using the instance folder. Nil means MinecraftRunning.
 	Running func(dir string) (bool, error)
 }
@@ -27,28 +99,27 @@ type localInstance struct {
 
 // Sync checks every published pack against this PC. It updates instances that
 // belong to a pack and are older than the server's version, installs new
-// CurseForge packs, and reports Modrinth packs that need a manual import.
-// It prints one line per pack (or per instance) to opts.Out.
-func Sync(ctx context.Context, c *client.Client, launchers []launcher.Launcher, opts SyncOptions) error {
+// CurseForge packs, and offers Modrinth packs as shell .mrpack files to import.
+// It returns one SyncResult per pack, or per instance of a pack. Errors are returned
+// only when the whole pass cannot run (launchers or server unreachable); per-pack
+// problems are Results with Outcome failed.
+func Sync(ctx context.Context, c *client.Client, launchers []launcher.Launcher, opts SyncOptions) ([]SyncResult, error) {
 	running := opts.Running
 	if running == nil {
 		running = MinecraftRunning
-	}
-	out := opts.Out
-	if out == nil {
-		out = io.Discard
 	}
 
 	byPack := map[string][]localInstance{}
 	for _, l := range launchers {
 		insts, err := l.Instances()
 		if err != nil {
-			return fmt.Errorf("listing %s instances: %w", l.Name(), err)
+			return nil, fmt.Errorf("listing %s instances: %w", l.Name(), err)
 		}
 		for _, inst := range insts {
 			st, ok, err := ReadState(inst.Dir)
 			if err != nil {
-				fmt.Fprintf(out, "%s/%s: cannot read %s: %v\n", inst.Launcher, inst.Name, StateFile, err)
+				// An unreadable marker is not fatal; skip this instance.
+				slog.Warn("cannot read marker file", "instance", inst.Dir, "err", err)
 				continue
 			}
 			if ok && st.PackID != "" {
@@ -59,15 +130,17 @@ func Sync(ctx context.Context, c *client.Client, launchers []launcher.Launcher, 
 
 	packs, err := c.ListPacks(ctx)
 	if err != nil {
-		return fmt.Errorf("listing packs: %w", err)
+		return nil, fmt.Errorf("listing packs: %w", err)
 	}
+	var results []SyncResult
 	for _, p := range packs {
 		m, err := c.LatestManifest(ctx, p.PackID)
 		if err != nil {
-			fmt.Fprintf(out, "%s (%s): cannot fetch: %v\n", p.Name, p.PackID, err)
+			results = append(results, SyncResult{PackID: p.PackID, Name: p.Name, Launcher: p.Launcher,
+				Version: p.LatestVersion, Outcome: OutcomeFailed, Err: fmt.Errorf("cannot fetch: %w", err)})
 			continue
 		}
-		label := fmt.Sprintf("%s (%s) v%d", m.Name, m.PackID, m.Version)
+		base := SyncResult{PackID: m.PackID, Name: m.Name, Launcher: m.Launcher, Version: m.Version, Note: m.Note}
 
 		var matches []localInstance
 		for _, li := range byPack[m.PackID] {
@@ -76,44 +149,71 @@ func Sync(ctx context.Context, c *client.Client, launchers []launcher.Launcher, 
 			}
 		}
 		if len(matches) == 0 {
-			syncNew(ctx, out, label, launchers, m, opts.DryRun, c)
+			results = append(results, syncNew(ctx, base, launchers, m, opts, c))
 			continue
 		}
 		for _, li := range matches {
-			where := li.inst.Launcher + "/" + li.inst.Name
-			if li.state.Version >= m.Version {
-				fmt.Fprintf(out, "%s: %s is up to date\n", label, where)
-				continue
-			}
-			busy, err := running(li.inst.Dir)
-			if err != nil {
-				fmt.Fprintf(out, "%s: %s skipped, cannot check for a running game: %v\n", label, where, err)
-				continue
-			}
-			if busy {
-				fmt.Fprintf(out, "%s: %s waiting, Minecraft is running\n", label, where)
-				continue
-			}
-			if opts.DryRun {
-				fmt.Fprintf(out, "%s: would update %s from v%d\n", label, where, li.state.Version)
-				continue
-			}
-			if err := Apply(ctx, li.inst, m, c); err != nil {
-				fmt.Fprintf(out, "%s: %s failed: %v\n", label, where, err)
-				continue
-			}
-			fmt.Fprintf(out, "%s: updated %s from v%d: %s\n", label, where, li.state.Version, m.Note)
+			results = append(results, syncInstance(ctx, base, li, m, running, opts, c))
 		}
 	}
-	return nil
+	return results, nil
+}
+
+// syncInstance brings one local instance up to m, unless the game is using it.
+func syncInstance(ctx context.Context, base SyncResult, li localInstance, m manifest.Manifest, running func(string) (bool, error), opts SyncOptions, c BlobFetcher) SyncResult {
+	r := base
+	r.Instance = li.inst.Launcher + "/" + li.inst.Name
+	r.Dir = li.inst.Dir
+	r.FromVersion = li.state.Version
+	if li.state.Version >= m.Version {
+		r.Outcome = OutcomeUpToDate
+		return r
+	}
+	busy, err := running(li.inst.Dir)
+	if err != nil {
+		r.Outcome = OutcomeFailed
+		r.Err = fmt.Errorf("cannot check for a running game: %w", err)
+		return r
+	}
+	if busy {
+		r.Outcome = OutcomeWaiting
+		return r
+	}
+	if opts.DryRun {
+		r.Outcome = OutcomeWouldUpdate
+		return r
+	}
+	if err := Apply(ctx, li.inst, m, c); err != nil {
+		r.Outcome = OutcomeFailed
+		r.Err = err
+		return r
+	}
+	r.Outcome = OutcomeUpdated
+	return r
 }
 
 // syncNew handles a pack this PC has no instance for.
-func syncNew(ctx context.Context, out io.Writer, label string, launchers []launcher.Launcher, m manifest.Manifest, dryRun bool, c *client.Client) {
+func syncNew(ctx context.Context, base SyncResult, launchers []launcher.Launcher, m manifest.Manifest, opts SyncOptions, c BlobFetcher) SyncResult {
+	r := base
 	if m.Launcher == launcher.NameModrinth {
-		fmt.Fprintf(out, "%s: not on this PC; Modrinth packs need a manual import\n", label)
-		return
+		r.Outcome = OutcomeNeedsImport
+		if opts.ImportsDir == "" {
+			return r
+		}
+		if opts.DryRun {
+			r.ImportPath = ShellMRPackPath(opts.ImportsDir, m.Name)
+			return r
+		}
+		path, created, err := WriteShellMRPack(opts.ImportsDir, m)
+		if err != nil {
+			r.Outcome = OutcomeFailed
+			r.Err = err
+			return r
+		}
+		r.ImportPath, r.Created = path, created
+		return r
 	}
+
 	var target launcher.Launcher
 	for _, l := range launchers {
 		if l.Name() == m.Launcher {
@@ -121,21 +221,26 @@ func syncNew(ctx context.Context, out io.Writer, label string, launchers []launc
 		}
 	}
 	if target == nil {
-		fmt.Fprintf(out, "%s: not on this PC; %s is not configured\n", label, m.Launcher)
-		return
+		r.Outcome = OutcomeNotInstalled
+		r.Err = fmt.Errorf("%s is not configured", m.Launcher)
+		return r
 	}
-	if dryRun {
-		fmt.Fprintf(out, "%s: would install a new %s instance\n", label, m.Launcher)
-		return
+	if opts.DryRun {
+		r.Outcome = OutcomeWouldInstall
+		return r
 	}
 	inst, err := InstallNew(ctx, target, m, c)
-	if errors.Is(err, ErrNotInstalled) {
-		fmt.Fprintf(out, "%s: not on this PC; %s is not installed\n", label, m.Launcher)
-		return
+	switch {
+	case errors.Is(err, ErrNotInstalled):
+		r.Outcome = OutcomeNotInstalled
+		r.Err = err
+	case err != nil:
+		r.Outcome = OutcomeFailed
+		r.Err = fmt.Errorf("install failed: %w", err)
+	default:
+		r.Outcome = OutcomeInstalled
+		r.Instance = inst.Launcher + "/" + inst.Name
+		r.Dir = inst.Dir
 	}
-	if err != nil {
-		fmt.Fprintf(out, "%s: install failed: %v\n", label, err)
-		return
-	}
-	fmt.Fprintf(out, "%s: installed new instance %q: %s\n", label, inst.Name, m.Note)
+	return r
 }
