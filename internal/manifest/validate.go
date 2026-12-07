@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -57,6 +58,13 @@ func (m Manifest) Validate() error {
 	}
 	if m.Launcher != LauncherModrinth && m.Launcher != LauncherCurseForge {
 		errs = append(errs, fmt.Errorf("launcher %q must be %q or %q", m.Launcher, LauncherModrinth, LauncherCurseForge))
+	}
+	if len(m.LauncherMeta) > 0 {
+		if len(m.LauncherMeta) > MaxLauncherMetaBytes {
+			errs = append(errs, fmt.Errorf("launcher_meta is %d bytes, the limit is %d", len(m.LauncherMeta), MaxLauncherMetaBytes))
+		} else if !json.Valid(m.LauncherMeta) {
+			errs = append(errs, errors.New("launcher_meta must be valid JSON"))
+		}
 	}
 	seen := make(map[string]bool, len(m.Files))
 	for i, f := range m.Files {

@@ -2,13 +2,19 @@
 // stores and serves, and the rules a manifest must follow.
 package manifest
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Launcher values. A pack only ever syncs within the launcher it was built in.
 const (
 	LauncherModrinth   = "modrinth"
 	LauncherCurseForge = "curseforge"
 )
+
+// MaxLauncherMetaBytes caps the launcher_meta blob of one manifest.
+const MaxLauncherMetaBytes = 8 << 20 // 8 MiB
 
 // OptionsFile is the one file outside the synced roots that is allowed.
 const OptionsFile = "options.txt"
@@ -36,6 +42,9 @@ type Manifest struct {
 	PublishedBy string    `json:"published_by"`
 	PublishedAt time.Time `json:"published_at"`
 	Files       []File    `json:"files"`
+	// LauncherMeta carries launcher-specific data that is not a file. For
+	// CurseForge it holds installedAddons, baseModLoader and gameVersion.
+	LauncherMeta json.RawMessage `json:"launcher_meta,omitempty"`
 }
 
 // Loader is the mod loader and its version, for example fabric 0.16.9.

@@ -1,0 +1,169 @@
+// Command packshare publishes modpack instances from the Modrinth App or the
+// CurseForge App to a Pack Share server, and syncs published packs into this PC's
+// launchers.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+
+	"github.com/ccblaisdell/modpack-sync/internal/client"
+	"github.com/ccblaisdell/modpack-sync/internal/launcher"
+	"github.com/ccblaisdell/modpack-sync/internal/pack"
+)
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "packshare:", err)
+		os.Exit(1)
+	}
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, `usage:
+  packshare instances
+  packshare publish --server URL --instance "<launcher>/<name>" [--token T] [--pack-id ID]
+                    [--note "..."] [--minecraft 1.20.1] [--loader fabric[:0.16.9]]
+  packshare sync --server URL [--dry-run]
+
+--server and --token default to $PACKSHARE_SERVER and $PACKSHARE_PUBLISH_TOKEN.
+`)
+}
+
+func run(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 {
+		usage(stderr)
+		return errors.New("missing command")
+	}
+	switch args[0] {
+	case "instances":
+		return cmdInstances(stdout)
+	case "publish":
+		return cmdPublish(args[1:], stdout)
+	case "sync":
+		return cmdSync(args[1:], stdout)
+	case "help", "-h", "--help":
+		usage(stdout)
+		return nil
+	default:
+		usage(stderr)
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+}
+
+// launchers returns the default launchers, warning about any that cannot be located.
+func launchers() []launcher.Launcher {
+	ls, err := launcher.Defaults()
+	if err != nil {
+		slog.Warn("some launchers could not be located", "err", err)
+	}
+	return ls
+}
+
+func cmdInstances(stdout io.Writer) error {
+	for _, l := range launchers() {
+		insts, err := l.Instances()
+		if err != nil {
+			return fmt.Errorf("listing %s: %w", l.Name(), err)
+		}
+		fmt.Fprintf(stdout, "%s (%d)\n", l.Name(), len(insts))
+		for _, inst := range insts {
+			fmt.Fprintf(stdout, "  %s/%s\t%s\n", inst.Launcher, inst.Name, inst.Dir)
+		}
+	}
+	return nil
+}
+
+// findInstance resolves "<launcher>/<name>" against the local launchers.
+func findInstance(ref string) (launcher.Instance, error) {
+	ln, name, ok := strings.Cut(ref, "/")
+	if !ok || name == "" {
+		return launcher.Instance{}, fmt.Errorf("instance %q must look like <launcher>/<name>", ref)
+	}
+	for _, l := range launchers() {
+		if l.Name() != ln {
+			continue
+		}
+		insts, err := l.Instances()
+		if err != nil {
+			return launcher.Instance{}, err
+		}
+		for _, inst := range insts {
+			if inst.Name == name {
+				return inst, nil
+			}
+		}
+	}
+	return launcher.Instance{}, fmt.Errorf("no %s instance named %q", ln, name)
+}
+
+// serverFlags adds the --server and --token flags, with environment fallbacks.
+func serverFlags(fs *flag.FlagSet) (server, token *string) {
+	server = fs.String("server", os.Getenv("PACKSHARE_SERVER"), "Pack Share server URL")
+	token = fs.String("token", os.Getenv("PACKSHARE_PUBLISH_TOKEN"), "publish token")
+	return server, token
+}
+
+func cmdPublish(args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
+	server, token := serverFlags(fs)
+	instRef := fs.String("instance", "", `instance as "<launcher>/<name>"`)
+	packID := fs.String("pack-id", "", "pack ID (default: remembered in the instance, or a new one)")
+	note := fs.String("note", "", "what changed in this version")
+	minecraft := fs.String("minecraft", "", "Minecraft version (default: read from the launcher when possible)")
+	loader := fs.String("loader", "", `mod loader as "type" or "type:version" (default: read from the launcher)`)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *server == "" || *instRef == "" {
+		return errors.New("publish needs --server and --instance")
+	}
+	if *token == "" {
+		return errors.New("publish needs --token (or $PACKSHARE_PUBLISH_TOKEN)")
+	}
+	inst, err := findInstance(*instRef)
+	if err != nil {
+		return err
+	}
+	host, _ := os.Hostname()
+	c := client.New(*server, *token)
+	m, err := pack.Publish(context.Background(), c, inst, pack.PublishOptions{
+		PackID:      *packID,
+		Note:        *note,
+		Minecraft:   *minecraft,
+		Loader:      *loader,
+		PublishedBy: host,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "published %s (%s) v%d: %d files, minecraft %q, loader %s\n",
+		m.Name, m.PackID, m.Version, len(m.Files), m.Minecraft, strings.TrimSpace(m.Loader.Type+" "+m.Loader.Version))
+	if m.Minecraft == "" {
+		fmt.Fprintln(stdout, "warning: no Minecraft version recorded; pass --minecraft")
+	}
+	return nil
+}
+
+func cmdSync(args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
+	server, token := serverFlags(fs)
+	dryRun := fs.Bool("dry-run", false, "report what would change without changing anything")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *server == "" {
+		return errors.New("sync needs --server (or $PACKSHARE_SERVER)")
+	}
+	c := client.New(*server, *token)
+	return pack.Sync(context.Background(), c, launchers(), pack.SyncOptions{
+		DryRun: *dryRun,
+		Out:    stdout,
+	})
+}

@@ -15,7 +15,7 @@ import (
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
 )
 
-const maxManifestBytes = 4 << 20 // 4 MiB; a manifest with thousands of files is still far below this
+const maxManifestBytes = manifest.MaxLauncherMetaBytes + 4<<20 // launcher_meta plus room for thousands of files
 
 // PackSummary is one entry in the pack list, and the payload of the publish event.
 type PackSummary struct {

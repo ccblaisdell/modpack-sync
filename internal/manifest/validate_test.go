@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -75,6 +76,13 @@ func TestValidate(t *testing.T) {
 		{name: "bad sha short", mutate: func(m *Manifest) { m.Files[0].SHA256 = "abc" }, wantErr: "sha256"},
 		{name: "negative size", mutate: func(m *Manifest) { m.Files[0].Size = -1 }, wantErr: "size"},
 		{name: "duplicate path", mutate: func(m *Manifest) { m.Files[1].Path = m.Files[0].Path }, wantErr: "duplicate"},
+		{name: "launcher meta ok", mutate: func(m *Manifest) {
+			m.LauncherMeta = json.RawMessage(`{"installedAddons":[],"gameVersion":"1.20.1"}`)
+		}},
+		{name: "launcher meta invalid json", mutate: func(m *Manifest) { m.LauncherMeta = json.RawMessage(`{"a":`) }, wantErr: "valid JSON"},
+		{name: "launcher meta too big", mutate: func(m *Manifest) {
+			m.LauncherMeta = json.RawMessage(`"` + strings.Repeat("a", MaxLauncherMetaBytes) + `"`)
+		}, wantErr: "launcher_meta is"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
