@@ -61,6 +61,8 @@ Synced paths: `mods/`, `config/`, `defaultconfigs/`, `kubejs/`, `resourcepacks/`
   → Likely approach: write files while the app is running and the game isn't, or poke `mods/` after the app starts to trigger the watcher. Never write the DB.
 - **CurseForge App**: opening the app did not rescan. `minecraftinstance.json` was byte-identical, the added jar was not registered, and the removed jar's entry stayed. A copied instance folder with a new name/guid/installPath was auto-imported into its registry (`GameInstances/MinecraftGameInstance.json`).
   → Likely approach: write the files AND `installedAddons`. The publisher's own `installedAddons` entries are copied verbatim into the manifest (`launcher_meta`) and re-pathed on the subscriber, so no CurseForge API key is needed. First-time install = write a new instance folder.
+- **UI check by user**: Modrinth's content list showed the added mods and hid the removed one, and the game reached the title screen. CurseForge's list stayed stale (old mod shown, new one missing), but the game loaded the new mod, and Play did not restore the removed one. `zz-copy-test` appeared in CurseForge.
+- **Modrinth first-time install**: drag-and-drop and `open` don't import, but **+ → Import → From file** does (it shows an "untrusted" warning for any non-Modrinth-hosted pack, which is expected). Plan: Pack Share writes a *shell* .mrpack (name, minecraft, loader, `files: []`) with `overrides/.packshare.json` = {pack_id, version: 0, managed: {}}. The user imports it once, the instance appears with the marker, and the next sync fills in everything.
 - **Windows**: colby has both apps (default paths; Modrinth app.db ~670 MB). rory has only CurseForge (Modrinth uninstalled). Both have tar.exe and PowerShell 5.1.
 
 ## Milestones

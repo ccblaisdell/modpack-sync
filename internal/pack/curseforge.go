@@ -14,9 +14,6 @@ const (
 	cfBackupFile   = "minecraftinstance.prev.json"
 )
 
-// instanceIDKeys are per-addon fields that hold the owning instance's ID, if present.
-var instanceIDKeys = []string{"instanceID", "instanceId", "instanceGuid"}
-
 // decodeObject parses a JSON object, keeping numbers exact (json.Number), so keys
 // this tool does not understand survive a rewrite unchanged.
 func decodeObject(data []byte) (map[string]any, error) {
@@ -58,7 +55,6 @@ func applyCurseForgeJSON(dir string, rawMeta []byte) error {
 		return err
 	}
 
-	guid, _ := top["guid"].(string)
 	top["installPath"] = dir + string(filepath.Separator)
 	if meta.GameVersion != "" {
 		top["gameVersion"] = meta.GameVersion
@@ -84,11 +80,8 @@ func applyCurseForgeJSON(dir string, rawMeta []byte) error {
 		}
 		rel := addonRelPath(meta.InstallPath, first, name)
 		entry["filePaths"] = []any{filepath.Join(dir, filepath.FromSlash(rel))}
-		for _, k := range instanceIDKeys {
-			if _, ok := entry[k].(string); ok && guid != "" {
-				entry[k] = guid
-			}
-		}
+		// Per-addon instanceID/gameInstanceID are NOT the instance guid in real
+		// CurseForge files, so entries are kept verbatim apart from filePaths.
 		addons = append(addons, entry)
 	}
 	top["installedAddons"] = addons

@@ -246,8 +246,8 @@ func TestApplyCurseForgeRewritesJSON(t *testing.T) {
 	if len(fps) != 1 || fps[0] != wantPath {
 		t.Errorf("filePaths = %v, want [%s]", fps, wantPath)
 	}
-	if addon["instanceID"] != "SUB-GUID" {
-		t.Errorf("addon instanceID = %v, want SUB-GUID", addon["instanceID"])
+	if addon["instanceID"] != "PUB-GUID" {
+		t.Errorf("addon instanceID = %v, want it kept verbatim (PUB-GUID)", addon["instanceID"])
 	}
 
 	prev, err := os.ReadFile(filepath.Join(subDir, cfBackupDir, cfBackupFile))
