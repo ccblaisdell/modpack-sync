@@ -1,0 +1,21 @@
+name: Pack Share
+version: "0.1.0"
+slug: packshare
+description: Stores published modpack versions and notifies Home Assistant when one is published.
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+map:
+  - share:rw
+homeassistant_api: true
+ports:
+  8765/tcp: 8765
+options:
+  publish_token: ""
+  notify_target: notify
+schema:
+  publish_token: password?
+  notify_target: str
