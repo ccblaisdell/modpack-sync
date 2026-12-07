@@ -244,13 +244,19 @@ func curseForgeSnapshot(dir string, present map[string]bool, log *slog.Logger) (
 
 // parseBaseModLoader turns CurseForge's {"name": "fabric-0.16.9"} into a Loader.
 func parseBaseModLoader(raw json.RawMessage) manifest.Loader {
+	// Real files look like {"name": "fabric-0.20.1-1.20.1", "forgeVersion": "0.20.1"}:
+	// forgeVersion holds the loader version for every loader type.
 	var b struct {
-		Name string `json:"name"`
+		Name         string `json:"name"`
+		ForgeVersion string `json:"forgeVersion"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &b) != nil || b.Name == "" {
 		return manifest.Loader{}
 	}
 	typ, ver, _ := strings.Cut(b.Name, "-")
+	if b.ForgeVersion != "" {
+		ver = b.ForgeVersion
+	}
 	return manifest.Loader{Type: strings.ToLower(typ), Version: ver}
 }
 
