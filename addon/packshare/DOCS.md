@@ -9,8 +9,9 @@ this server.
 - **publish_token**: the secret that PCs send to publish or upload. Leave it
   empty to have one generated on first start. If you set it, the value is
   written to `/share/packshare/publish-token`.
-- **notify_target**: the Home Assistant notify service to message on each
-  publish, without the `notify.` prefix. The default is `notify`.
+- **notify_target**: optional Home Assistant notify service to message on each
+  publish, without the `notify.` prefix. Empty by default, because the PCs show
+  their own notifications. A `packshare_published` event is always fired.
 
 ## Where things live
 

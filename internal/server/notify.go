@@ -51,10 +51,12 @@ func (n *HANotifier) Published(ctx context.Context, p PackSummary) error {
 	}
 	msg := fmt.Sprintf("%s v%d: %s", p.Name, p.LatestVersion, p.Note)
 	var errs []error
-	errs = append(errs, n.post(ctx, "/core/api/services/notify/"+url.PathEscape(n.Target), map[string]string{
-		"title":   "New modpack version",
-		"message": msg,
-	}))
+	if n.Target != "" {
+		errs = append(errs, n.post(ctx, "/core/api/services/notify/"+url.PathEscape(n.Target), map[string]string{
+			"title":   "New modpack version",
+			"message": msg,
+		}))
+	}
 	errs = append(errs, n.post(ctx, "/core/api/events/packshare_published", p))
 	return errors.Join(errs...)
 }

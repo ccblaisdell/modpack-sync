@@ -15,7 +15,7 @@ ports:
   8765/tcp: 8765
 options:
   publish_token: ""
-  notify_target: notify
+  notify_target: ""
 schema:
   publish_token: password?
-  notify_target: str
+  notify_target: "str?"

@@ -2,7 +2,7 @@
 
 ## Goal
 
-The pack builder clicks **Publish** in a small app on whichever PC they built the pack on. Every other PC's copy of that pack, in the **same launcher** (Modrinth App → Modrinth App, CurseForge App → CurseForge App), updates automatically. Home Assistant sends a notification with the builder's note.
+The pack builder clicks **Publish** in a small app on whichever PC they built the pack on. Every other PC's copy of that pack, in the **same launcher** (Modrinth App → Modrinth App, CurseForge App → CurseForge App), updates automatically. Each PC shows a desktop notification with the builder's note when a new version is installed.
 
 ## Constraints
 
@@ -22,11 +22,11 @@ The pack builder clicks **Publish** in a small app on whichever PC they built th
   - `GET  /api/blobs/{sha256}`: file download
   - `POST /api/blobs/{sha256}`: upload (publish token required)
   - `POST /api/packs/{id}/versions`: publish a manifest (publish token required)
-- On publish, it calls Home Assistant through the Supervisor API: a notification to the configured notify target, plus a `packshare_published` event.
+- On publish, it fires a `packshare_published` Home Assistant event. Notifications are shown on the PCs, not on phones, so the HA notify call is off by default (`notify_target` empty).
 - Reads are open on the LAN. Writes need a publish token that lives only on the PCs that publish. No PC gets root SSH to Home Assistant.
 
 ### 2. Pack Share app — one Go binary per OS on every PC
-- **Background updater**: starts at login, polls the server every minute or so, and applies new versions to the local copy of each pack, but only when Minecraft and that launcher aren't using the pack.
+- **Background updater**: starts at login, polls the server every minute or so, and applies new versions to the local copy of each pack, but only when Minecraft and that launcher aren't using the pack. It shows a native desktop notification: "Skyblock Adventure v7 installed: added Create". If an update is waiting because the game is open, it says so.
 - **Window**: a local web page served by the binary and opened from a desktop shortcut. It lists the local packs from both launchers, each with a Publish button and a "what changed" note, shows what's published, and shows each pack's sync status.
 - **Launcher adapters** (Modrinth App, CurseForge App): list instances, read their contents, and apply a version. How we write into each launcher depends on the M0 experiment.
 

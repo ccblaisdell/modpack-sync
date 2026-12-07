@@ -35,7 +35,7 @@ func main() {
 	// Precedence, highest first: flag, environment variable, add-on option, default.
 	dataDir := flag.String("data", envOr("PACKSHARE_DATA", "/share/packshare"), "data directory")
 	listen := flag.String("listen", envOr("PACKSHARE_LISTEN", ":8765"), "listen address")
-	notifyTarget := flag.String("notify-target", firstNonEmpty(os.Getenv("PACKSHARE_NOTIFY_TARGET"), opts.NotifyTarget, "notify"),
+	notifyTarget := flag.String("notify-target", firstNonEmpty(os.Getenv("PACKSHARE_NOTIFY_TARGET"), opts.NotifyTarget),
 		"Home Assistant notify service name")
 	flag.Parse()
 
