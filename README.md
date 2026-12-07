@@ -13,8 +13,8 @@ The Pack Share server is one Go binary in a local Home Assistant add-on. It stor
 files by SHA-256 under `/share/packshare/` and serves the version manifests.
 
 - Source: `cmd/packshare-server`, `internal/server`, `internal/manifest`. Standard library only.
-- Add-on folder: `addon/packshare/`. Run `make addon-bundle` first. It copies the Go
-  source into `addon/packshare/src/` (gitignored), so the folder can be copied to the Pi's `/addons`.
+- Add-on folder: `addon/packshare/`. Run `make addon-bundle` first. It cross-compiles
+  the server into `addon/packshare/bin/` (gitignored), so the folder can be copied to the Pi's `/addons`.
 - Test: `make test` (or `go test ./...`). Cross-compile check: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/packshare-server`.
 - Standalone run: `go run ./cmd/packshare-server --data ./data --listen :8765`. Flags are
   `--data`, `--listen` and `--notify-target`. The `PACKSHARE_*` env vars and the
@@ -24,7 +24,7 @@ files by SHA-256 under `/share/packshare/` and serves the version manifests.
 
 ## Install the server on Home Assistant
 
-1. On the PC you build from, run `make addon-bundle` (`make dist` does it too). It copies the Go source into `addon/packshare/src/`.
+1. On the PC you build from, run `make addon-bundle` (`make dist` does it too). It cross-compiles the server into `addon/packshare/bin/`.
 2. Copy the `addon/packshare` folder to `/addons/packshare` on the Home Assistant host (the Samba or SSH add-on can reach `/addons`).
 3. In Home Assistant, go to **Settings → Add-ons → Add-on store**, press **⋮ → Check for updates**, then scroll to **Local add-ons**.
 4. Choose **Pack Share → Install**, then **Start**.

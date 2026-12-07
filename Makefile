@@ -12,11 +12,10 @@ vet:
 # Copies the Go source into the add-on folder so the folder is self-contained
 # and can be copied to the Pi's /addons as-is.
 addon-bundle:
-	rm -rf addon/packshare/src
-	mkdir -p addon/packshare/src
-	cp go.mod addon/packshare/src/
-	if [ -f go.sum ]; then cp go.sum addon/packshare/src/; fi
-	cp -R cmd internal addon/packshare/src/
+	rm -rf addon/packshare/bin
+	mkdir -p addon/packshare/bin
+	GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o addon/packshare/bin/packshare-server-aarch64 ./cmd/packshare-server
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o addon/packshare/bin/packshare-server-amd64 ./cmd/packshare-server
 
 # Release builds of the Pack Share app into dist/ (gitignored), plus the add-on bundle.
 # packshare-app.exe is the windowless Windows build that the Startup shortcut runs.

@@ -3,5 +3,5 @@
 /dist/
 /packshare-server
 
-# Go source copied into the add-on folder by `make addon-bundle`
-addon/packshare/src/
+# Server binaries built into the add-on folder by `make addon-bundle`
+addon/packshare/bin/
