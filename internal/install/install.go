@@ -310,6 +310,10 @@ func LaunchAgentPlist(program string) string {
 		<key>SuccessfulExit</key>
 		<false/>
 	</dict>
+	<key>StandardOutPath</key>
+	<string>` + xmlEscape(filepath.Join(filepath.Dir(program), "packshare.log")) + `</string>
+	<key>StandardErrorPath</key>
+	<string>` + xmlEscape(filepath.Join(filepath.Dir(program), "packshare.log")) + `</string>
 </dict>
 </plist>
 `)
