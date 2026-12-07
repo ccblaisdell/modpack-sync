@@ -16,6 +16,7 @@ import (
 
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
+	"github.com/ccblaisdell/modpack-sync/internal/modrinthdb"
 )
 
 // MaxFileSize is the largest file a pack may contain. Bigger files are skipped with a warning.
@@ -81,7 +82,7 @@ func Snapshot(inst launcher.Instance, log *slog.Logger) (Result, error) {
 		res.Minecraft = meta.minecraft
 		res.Loader = meta.loader
 	case launcher.NameModrinth:
-		res.Minecraft, res.Loader = modrinthProfile(inst.Dir)
+		res.Minecraft, res.Loader = modrinthVersions(inst, log)
 	}
 	return res, nil
 }
@@ -161,9 +162,24 @@ func fileMatches(path string, f manifest.File) (bool, error) {
 	return sum == f.SHA256, nil
 }
 
+// modrinthVersions returns the Minecraft version and loader of a Modrinth instance.
+// Newer app versions keep them in app.db (read through modrinthdb); older ones
+// write profiles/<x>/profile.json. Empty values mean neither said.
+func modrinthVersions(inst launcher.Instance, log *slog.Logger) (string, manifest.Loader) {
+	if inst.DataDir != "" {
+		info, ok, err := modrinthdb.Lookup(inst.DataDir, inst.Name)
+		switch {
+		case err != nil:
+			log.Warn("cannot read the Modrinth App database, trying profile.json", "err", err)
+		case ok:
+			return info.Minecraft, manifest.Loader{Type: info.Loader, Version: info.LoaderVersion}
+		}
+	}
+	return modrinthProfile(inst.Dir)
+}
+
 // modrinthProfile reads the game version and loader from profiles/<x>/profile.json,
-// which older Modrinth App versions write. Newer versions keep this in app.db, which
-// we never open, so the result is empty and the publisher must pass flags.
+// which older Modrinth App versions write.
 func modrinthProfile(dir string) (string, manifest.Loader) {
 	data, err := os.ReadFile(filepath.Join(dir, "profile.json"))
 	if err != nil {

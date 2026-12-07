@@ -1,0 +1,389 @@
+package install
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/ccblaisdell/modpack-sync/internal/config"
+)
+
+// fakeRunner records every command and never runs one.
+type fakeRunner struct {
+	calls   []string
+	systemd bool   // whether "systemctl --user" answers
+	desktop string // what PowerShell reports as the Desktop folder
+}
+
+func (f *fakeRunner) run(name string, args ...string) ([]byte, error) {
+	line := strings.Join(append([]string{name}, args...), " ")
+	f.calls = append(f.calls, line)
+	switch {
+	case name == "systemctl" && len(args) > 1 && args[1] == "show-environment":
+		if !f.systemd {
+			return []byte("Failed to connect to bus"), errors.New("exit status 1")
+		}
+	case name == "powershell" && strings.Contains(line, "GetFolderPath"):
+		return []byte(f.desktop + "\r\n"), nil
+	}
+	return nil, nil
+}
+
+func (f *fakeRunner) called(sub string) bool {
+	for _, c := range f.calls {
+		if strings.Contains(c, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// testPaths puts every location in a temp folder, with a fake program to install.
+func testPaths(t *testing.T, goos string) (Paths, string) {
+	t.Helper()
+	root := t.TempDir()
+	src := filepath.Join(root, "download")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(src, ProgramName(goos))
+	if err := os.WriteFile(exe, []byte("new program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := Paths{
+		GOOS:         goos,
+		Exe:          exe,
+		AppDir:       filepath.Join(root, "app", "PackShare"),
+		ConfigFile:   filepath.Join(root, "config", "packshare", "config.json"),
+		LaunchAgents: filepath.Join(root, "LaunchAgents"),
+		UID:          501,
+		Desktop:      filepath.Join(root, "Desktop"),
+		StartMenu:    filepath.Join(root, "StartMenu"),
+		Startup:      filepath.Join(root, "StartMenu", "Startup"),
+		SystemdUser:  filepath.Join(root, "systemd", "user"),
+		Autostart:    filepath.Join(root, "autostart"),
+	}
+	return p, root
+}
+
+func str(s string) *string { return &s }
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func TestDarwinInstallAndUninstall(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("path separators")
+	}
+	p, _ := testPaths(t, "darwin")
+	if err := os.MkdirAll(p.Desktop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{}
+	var out bytes.Buffer
+	opts := Options{Server: str("http://pack.test:8765"), PublishToken: str("tok-1")}
+	if err := Install(p, opts, fr.run, &out); err != nil {
+		t.Fatal(err)
+	}
+
+	dest := filepath.Join(p.AppDir, "packshare")
+	fi, err := os.Stat(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm()&0o100 == 0 {
+		t.Errorf("program is not executable: %v", fi.Mode())
+	}
+	if mustRead(t, dest) != "new program" {
+		t.Error("program content was not copied")
+	}
+
+	plist := mustRead(t, filepath.Join(p.LaunchAgents, "com.packshare.app.plist"))
+	if plist != LaunchAgentPlist(dest) {
+		t.Errorf("plist differs from LaunchAgentPlist")
+	}
+	for _, want := range []string{"<string>com.packshare.app</string>", "<string>" + dest + "</string>",
+		"<string>run</string>", "<key>RunAtLoad</key>\n\t<true/>", "<key>KeepAlive</key>\n\t<true/>"} {
+		if !strings.Contains(plist, want) {
+			t.Errorf("plist missing %q", want)
+		}
+	}
+	if !fr.called("launchctl bootstrap gui/501 " + filepath.Join(p.LaunchAgents, "com.packshare.app.plist")) {
+		t.Errorf("no bootstrap call in %v", fr.calls)
+	}
+
+	webloc := mustRead(t, filepath.Join(p.Desktop, "Pack Share.webloc"))
+	if !strings.Contains(webloc, "<string>http://127.0.0.1:47800</string>") {
+		t.Errorf("webloc does not open the UI: %s", webloc)
+	}
+
+	cfg, err := config.Load(p.ConfigFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server != "http://pack.test:8765" || cfg.PublishToken != "tok-1" {
+		t.Errorf("config = %+v", cfg)
+	}
+
+	// Install again with no flags: the settings stay.
+	if err := Install(p, Options{}, fr.run, &out); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = config.Load(p.ConfigFile)
+	if cfg.Server != "http://pack.test:8765" || cfg.PublishToken != "tok-1" {
+		t.Errorf("settings changed on a plain reinstall: %+v", cfg)
+	}
+
+	// Uninstall keeps the program folder and config.
+	if err := Uninstall(p, fr.run, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(p.LaunchAgents, "com.packshare.app.plist")) || exists(filepath.Join(p.Desktop, "Pack Share.webloc")) {
+		t.Error("autostart or shortcut left behind")
+	}
+	if !fr.called("launchctl bootout gui/501/com.packshare.app") {
+		t.Error("service was not stopped")
+	}
+	if !exists(dest) || !exists(p.ConfigFile) {
+		t.Error("uninstall without --purge removed the program or config")
+	}
+
+	// Purge removes both.
+	if err := Uninstall(p, fr.run, true, &out); err != nil {
+		t.Fatal(err)
+	}
+	if exists(p.AppDir) || exists(p.ConfigFile) {
+		t.Error("purge left the program folder or config")
+	}
+}
+
+func TestInstallFromInstalledCopyDoesNotCopyOntoItself(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("path separators")
+	}
+	p, _ := testPaths(t, "darwin")
+	dest := filepath.Join(p.AppDir, "packshare")
+	if err := os.MkdirAll(p.AppDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dest, []byte("already here"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p.Exe = dest
+	fr := &fakeRunner{}
+	if err := Install(p, Options{}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if mustRead(t, dest) != "already here" {
+		t.Error("program was rewritten although it is the running copy")
+	}
+	if exists(dest + ".new") {
+		t.Error("a temp copy was left behind")
+	}
+}
+
+func TestSettingsFlagsKeepOtherValues(t *testing.T) {
+	p, _ := testPaths(t, "linux")
+	fr := &fakeRunner{}
+	if err := Install(p, Options{PublishToken: str("secret")}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(p, Options{Server: str("http://other.test:8765")}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(p.ConfigFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server != "http://other.test:8765" || cfg.PublishToken != "secret" {
+		t.Errorf("config = %+v, want the new server and the kept token", cfg)
+	}
+	if err := Install(p, Options{Server: str("  ")}, fr.run, &bytes.Buffer{}); err == nil {
+		t.Error("an empty --server was accepted")
+	}
+}
+
+func TestLinuxWithSystemd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("path separators")
+	}
+	p, _ := testPaths(t, "linux")
+	if err := os.MkdirAll(p.Desktop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{systemd: true}
+	if err := Install(p, Options{}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(p.AppDir, "packshare")
+	unit := mustRead(t, filepath.Join(p.SystemdUser, "packshare.service"))
+	if unit != SystemdUnit(dest) {
+		t.Errorf("unit differs from SystemdUnit")
+	}
+	if !strings.Contains(unit, "ExecStart="+dest+" run\n") || !strings.Contains(unit, "WantedBy=default.target") {
+		t.Errorf("unit = %s", unit)
+	}
+	if !fr.called("systemctl --user enable --now packshare.service") {
+		t.Errorf("service not enabled: %v", fr.calls)
+	}
+	if exists(filepath.Join(p.Autostart, "packshare.desktop")) {
+		t.Error("XDG autostart written although systemd is used")
+	}
+	link := mustRead(t, filepath.Join(p.Desktop, "pack-share.desktop"))
+	if link != LinkEntry(UIURL) || !strings.Contains(link, "Type=Link") || !strings.Contains(link, "URL=http://127.0.0.1:47800") {
+		t.Errorf("link = %s", link)
+	}
+
+	if err := Uninstall(p, fr.run, false, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(p.SystemdUser, "packshare.service")) || exists(filepath.Join(p.Desktop, "pack-share.desktop")) {
+		t.Error("unit or link left behind")
+	}
+	if !fr.called("systemctl --user disable --now packshare.service") {
+		t.Error("service not stopped")
+	}
+}
+
+func TestLinuxWithoutSystemdFallsBackToXDGAutostart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("path separators")
+	}
+	p, _ := testPaths(t, "linux") // Desktop folder not created
+	fr := &fakeRunner{systemd: false}
+	if err := Install(p, Options{}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if fr.called("enable") {
+		t.Error("tried to enable a service without a user systemd")
+	}
+	entry := mustRead(t, filepath.Join(p.Autostart, "packshare.desktop"))
+	if entry != AutostartEntry(filepath.Join(p.AppDir, "packshare")) {
+		t.Errorf("autostart entry differs from AutostartEntry")
+	}
+	if !strings.Contains(entry, "Exec="+filepath.Join(p.AppDir, "packshare")+" run\n") {
+		t.Errorf("entry = %s", entry)
+	}
+	if exists(filepath.Join(p.SystemdUser, "packshare.service")) {
+		t.Error("service unit written without systemd")
+	}
+	if exists(filepath.Join(p.Desktop, "pack-share.desktop")) {
+		t.Error("desktop link written although ~/Desktop does not exist")
+	}
+}
+
+func TestWindowsInstallAndUninstall(t *testing.T) {
+	p, root := testPaths(t, "windows")
+	// The windowless build sits next to the console build, so both are copied.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(p.Exe), "packshare-app.exe"), []byte("app build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	desktop := filepath.Join(root, "OneDrive", "Desktop")
+	if err := os.MkdirAll(desktop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p.Desktop = ""
+	fr := &fakeRunner{desktop: desktop}
+
+	// An older copy that is still in place (it may be running): renamed aside.
+	if err := os.MkdirAll(p.AppDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(p.AppDir, "packshare.exe")
+	if err := os.WriteFile(old, []byte("old program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Install(p, Options{Server: str("http://pack.test:8765")}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if mustRead(t, old) != "new program" {
+		t.Error("program not replaced")
+	}
+	if mustRead(t, old+".old") != "old program" {
+		t.Error("old copy was not kept as .old")
+	}
+	appExe := filepath.Join(p.AppDir, "packshare-app.exe")
+	if mustRead(t, appExe) != "app build" {
+		t.Error("windowless build not copied")
+	}
+
+	lnkScript := ""
+	for _, c := range fr.calls {
+		if strings.Contains(c, "WScript.Shell") {
+			lnkScript = c
+		}
+	}
+	for _, want := range []string{"WindowStyle = 7", "TargetPath = '" + appExe + "'", "Arguments = 'run'", "CreateShortcut('" + filepath.Join(p.Startup, "Pack Share.lnk") + "')"} {
+		if !strings.Contains(lnkScript, want) {
+			t.Errorf("Startup shortcut script missing %q: %s", want, lnkScript)
+		}
+	}
+	if !fr.called("Start-Process -FilePath '" + appExe + "' -ArgumentList 'run' -WindowStyle Hidden") {
+		t.Errorf("service not started: %v", fr.calls)
+	}
+
+	wantURL := "[InternetShortcut]\r\nURL=http://127.0.0.1:47800\r\n"
+	if got := mustRead(t, filepath.Join(desktop, "Pack Share.url")); got != wantURL {
+		t.Errorf("desktop .url = %q", got)
+	}
+	if got := mustRead(t, filepath.Join(p.StartMenu, "Pack Share.url")); got != wantURL {
+		t.Errorf("start menu .url = %q", got)
+	}
+
+	// Uninstall removes autostart and shortcuts, keeps the program folder.
+	if err := Uninstall(p, fr.run, false, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		filepath.Join(p.Startup, "Pack Share.lnk"),
+		filepath.Join(p.StartMenu, "Pack Share.url"),
+		filepath.Join(desktop, "Pack Share.url"),
+		old + ".old",
+	} {
+		if exists(path) {
+			t.Errorf("%s left behind", path)
+		}
+	}
+	if !exists(appExe) {
+		t.Error("uninstall without --purge removed the program")
+	}
+}
+
+func TestPlistAndNamesAreEscaped(t *testing.T) {
+	plist := LaunchAgentPlist("/Users/a&b/<x>/packshare")
+	if !strings.Contains(plist, "<string>/Users/a&amp;b/&lt;x&gt;/packshare</string>") {
+		t.Errorf("program path not escaped: %s", plist)
+	}
+	if got := systemdQuote("/home/a b/packshare"); got != `"/home/a b/packshare"` {
+		t.Errorf("systemdQuote = %s", got)
+	}
+	if got := desktopQuote("/home/a b/packshare"); got != `"/home/a b/packshare"` {
+		t.Errorf("desktopQuote = %s", got)
+	}
+	if got := psQuote("it's"); got != "'it''s'" {
+		t.Errorf("psQuote = %s", got)
+	}
+}
+
+func TestWebLocContent(t *testing.T) {
+	got := WebLoc(UIURL)
+	if !strings.Contains(got, "<key>URL</key>\n\t<string>http://127.0.0.1:47800</string>") {
+		t.Errorf("webloc = %s", got)
+	}
+}

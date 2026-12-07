@@ -2,6 +2,7 @@ package pack
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -14,7 +15,7 @@ import (
 func KnownVersions(inst launcher.Instance) (string, manifest.Loader) {
 	switch inst.Launcher {
 	case launcher.NameModrinth:
-		return modrinthProfile(inst.Dir)
+		return modrinthVersions(inst, slog.Default())
 	case launcher.NameCurseForge:
 		data, err := os.ReadFile(filepath.Join(inst.Dir, cfInstanceFile))
 		if err != nil {

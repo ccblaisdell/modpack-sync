@@ -21,3 +21,39 @@ files by SHA-256 under `/share/packshare/` and serves the version manifests.
   add-on options (`/data/options.json`) fill in the same settings.
 - Publish token: set `publish_token` in the add-on options, or let the server generate one
   into `<data>/publish-token`. Writes need `Authorization: Bearer <token>`. Reads are open on the LAN.
+
+## Install the server on Home Assistant
+
+1. On the PC you build from, run `make addon-bundle` (`make dist` does it too). It copies the Go source into `addon/packshare/src/`.
+2. Copy the `addon/packshare` folder to `/addons/packshare` on the Home Assistant host (the Samba or SSH add-on can reach `/addons`).
+3. In Home Assistant, go to **Settings → Add-ons → Add-on store**, press **⋮ → Check for updates**, then scroll to **Local add-ons**.
+4. Choose **Pack Share → Install**, then **Start**.
+5. The publish token is in `/share/packshare/publish-token` on the host. Publishing PCs need it (see below).
+
+## Install on a PC
+
+Build the app with `make dist`. It writes the builds to `dist/`:
+
+- Windows: `dist/packshare.exe` and `dist/packshare-app.exe` (keep both together)
+- macOS: `dist/packshare-darwin-arm64` (Apple silicon) or `dist/packshare-darwin-amd64` (Intel)
+- Linux: `dist/packshare-linux-amd64`
+
+Then, in a terminal, run the program once with `install`:
+
+```
+packshare install --server http://homeassistant.local:8765
+```
+
+Use the name of the file you downloaded (for example `packshare.exe install ...` on Windows). `install` copies the program to a per-user folder, starts it at login, and adds a **Pack Share** shortcut that opens its window. It needs no administrator rights.
+
+PCs that publish packs also pass the publish token, which is kept on the Home Assistant host:
+
+```
+packshare install --server http://homeassistant.local:8765 --publish-token <token>
+```
+
+Both flags are saved in `config.json`. If you leave them out on a later run, the saved values stay.
+
+To remove it, run `packshare uninstall`. That stops the app and removes the autostart and shortcuts. Add `--purge` to remove the program folder and `config.json` too.
+
+On macOS an unsigned download can be blocked the first time. If so, run `xattr -d com.apple.quarantine <file>` on it, then `install` again.

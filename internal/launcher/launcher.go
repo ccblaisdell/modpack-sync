@@ -28,6 +28,7 @@ type Instance struct {
 	Launcher string // NameModrinth or NameCurseForge
 	Name     string // folder name
 	Dir      string // absolute path to the instance folder
+	DataDir  string // Modrinth only: the app's data folder, which holds app.db. Empty if unknown.
 }
 
 // Modrinth is the Modrinth App. DataDir holds profiles/, one folder per instance.
@@ -41,7 +42,7 @@ func (Modrinth) Name() string { return NameModrinth }
 // Instances lists the folders under profiles/. A missing directory is not an error.
 // app.db is never opened.
 func (m Modrinth) Instances() ([]Instance, error) {
-	return listDirs(filepath.Join(m.DataDir, "profiles"), NameModrinth, nil)
+	return listDirs(filepath.Join(m.DataDir, "profiles"), NameModrinth, m.DataDir, nil)
 }
 
 // CurseForge is the CurseForge App. InstancesDir holds one folder per instance.
@@ -54,14 +55,14 @@ func (CurseForge) Name() string { return NameCurseForge }
 
 // Instances lists the folders under InstancesDir that contain minecraftinstance.json.
 func (c CurseForge) Instances() ([]Instance, error) {
-	return listDirs(c.InstancesDir, NameCurseForge, func(dir string) bool {
+	return listDirs(c.InstancesDir, NameCurseForge, "", func(dir string) bool {
 		_, err := os.Stat(filepath.Join(dir, "minecraftinstance.json"))
 		return err == nil
 	})
 }
 
 // listDirs returns the subdirectories of root that pass keep (all of them if keep is nil).
-func listDirs(root, launcher string, keep func(dir string) bool) ([]Instance, error) {
+func listDirs(root, launcher, dataDir string, keep func(dir string) bool) ([]Instance, error) {
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -78,7 +79,7 @@ func listDirs(root, launcher string, keep func(dir string) bool) ([]Instance, er
 		if keep != nil && !keep(dir) {
 			continue
 		}
-		out = append(out, Instance{Launcher: launcher, Name: e.Name(), Dir: dir})
+		out = append(out, Instance{Launcher: launcher, Name: e.Name(), Dir: dir, DataDir: dataDir})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil

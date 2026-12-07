@@ -34,8 +34,13 @@ func usage(w io.Writer) {
   packshare publish --server URL --instance "<launcher>/<name>" [--token T] [--pack-id ID]
                     [--note "..."] [--minecraft 1.20.1] [--loader fabric[:0.16.9]]
   packshare sync --server URL [--dry-run]
+  packshare install [--server URL] [--publish-token T]
+  packshare uninstall [--purge]
 
 --server and --token default to $PACKSHARE_SERVER and $PACKSHARE_PUBLISH_TOKEN.
+install copies packshare to a per-user folder, starts it at login, and adds a
+"Pack Share" shortcut to the window. --server and --publish-token save into config.json.
+uninstall removes the autostart and shortcuts; --purge also removes the program and config.
 `)
 }
 
@@ -53,6 +58,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdPublish(args[1:], stdout)
 	case "sync":
 		return cmdSync(args[1:], stdout)
+	case "install":
+		return cmdInstall(args[1:], stdout)
+	case "uninstall":
+		return cmdUninstall(args[1:], stdout)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return nil

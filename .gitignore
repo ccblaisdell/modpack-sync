@@ -1,5 +1,6 @@
 # Built binaries
 /bin/
+/dist/
 /packshare-server
 
 # Go source copied into the add-on folder by `make addon-bundle`

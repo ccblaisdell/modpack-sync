@@ -1,4 +1,4 @@
-.PHONY: build test vet addon-bundle
+.PHONY: build test vet addon-bundle dist
 
 build:
 	CGO_ENABLED=0 go build -o bin/packshare-server ./cmd/packshare-server
@@ -17,3 +17,14 @@ addon-bundle:
 	cp go.mod addon/packshare/src/
 	if [ -f go.sum ]; then cp go.sum addon/packshare/src/; fi
 	cp -R cmd internal addon/packshare/src/
+
+# Release builds of the Pack Share app into dist/ (gitignored), plus the add-on bundle.
+# packshare-app.exe is the windowless Windows build that the Startup shortcut runs.
+# packshare.exe keeps its console so CLI output still shows.
+dist: addon-bundle
+	mkdir -p dist
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w" -o dist/packshare.exe ./cmd/packshare
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w -H=windowsgui" -o dist/packshare-app.exe ./cmd/packshare
+	GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -ldflags "-s -w" -o dist/packshare-darwin-arm64 ./cmd/packshare
+	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w" -o dist/packshare-darwin-amd64 ./cmd/packshare
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w" -o dist/packshare-linux-amd64 ./cmd/packshare
