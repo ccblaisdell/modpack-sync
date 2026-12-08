@@ -28,6 +28,14 @@ type PackSummary struct {
 	Loader        manifest.Loader `json:"loader"`
 }
 
+// Unshared is one entry of GET /api/unshared, and the answer to Unshare.
+type Unshared struct {
+	PackID     string    `json:"pack_id"`
+	Name       string    `json:"name"`
+	Launcher   string    `json:"launcher"`
+	UnsharedAt time.Time `json:"unshared_at"`
+}
+
 // Client talks to one Pack Share server. Token is only needed for writes.
 type Client struct {
 	BaseURL string
@@ -176,4 +184,33 @@ func (c *Client) Publish(ctx context.Context, m manifest.Manifest) (manifest.Man
 	}
 	var stored manifest.Manifest
 	return stored, json.NewDecoder(resp.Body).Decode(&stored)
+}
+
+// Unshare stops sharing a pack. The server keeps its data, so the pack is gone
+// from ListPacks but can be published again under the same ID.
+func (c *Client) Unshare(ctx context.Context, packID string) (Unshared, error) {
+	resp, err := c.do(ctx, http.MethodDelete, "/api/packs/"+url.PathEscape(packID), nil, 0, "")
+	if err != nil {
+		return Unshared{}, err
+	}
+	defer resp.Body.Close()
+	if err := checkStatus(resp, http.StatusOK); err != nil {
+		return Unshared{}, err
+	}
+	var out Unshared
+	return out, json.NewDecoder(resp.Body).Decode(&out)
+}
+
+// ListUnshared returns the packs unshared in the last 30 days, newest first.
+func (c *Client) ListUnshared(ctx context.Context) ([]Unshared, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/api/unshared", nil, 0, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if err := checkStatus(resp, http.StatusOK); err != nil {
+		return nil, err
+	}
+	var out []Unshared
+	return out, json.NewDecoder(resp.Body).Decode(&out)
 }

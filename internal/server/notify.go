@@ -13,9 +13,10 @@ import (
 	"time"
 )
 
-// Notifier is told about each successful publish.
+// Notifier is told about each successful publish and each unshare.
 type Notifier interface {
 	Published(ctx context.Context, p PackSummary) error
+	Unshared(ctx context.Context, p UnsharedPack) error
 }
 
 const (
@@ -49,16 +50,34 @@ func (n *HANotifier) Published(ctx context.Context, p PackSummary) error {
 	if n.Token == "" {
 		return nil
 	}
-	msg := fmt.Sprintf("%s v%d: %s", p.Name, p.LatestVersion, p.Note)
 	var errs []error
 	if n.Target != "" {
-		errs = append(errs, n.post(ctx, "/core/api/services/notify/"+url.PathEscape(n.Target), map[string]string{
-			"title":   "New modpack version",
-			"message": msg,
-		}))
+		msg := fmt.Sprintf("%s v%d: %s", p.Name, p.LatestVersion, p.Note)
+		errs = append(errs, n.notifyService(ctx, "New modpack version", msg))
 	}
 	errs = append(errs, n.post(ctx, "/core/api/events/packshare_published", p))
 	return errors.Join(errs...)
+}
+
+// Unshared sends a notification (if a target is set) and a packshare_unshared event.
+func (n *HANotifier) Unshared(ctx context.Context, p UnsharedPack) error {
+	if n.Token == "" {
+		return nil
+	}
+	var errs []error
+	if n.Target != "" {
+		errs = append(errs, n.notifyService(ctx, "Modpack no longer shared", p.Name+" is no longer shared"))
+	}
+	errs = append(errs, n.post(ctx, "/core/api/events/packshare_unshared", p))
+	return errors.Join(errs...)
+}
+
+// notifyService calls the configured notify service with a title and message.
+func (n *HANotifier) notifyService(ctx context.Context, title, msg string) error {
+	return n.post(ctx, "/core/api/services/notify/"+url.PathEscape(n.Target), map[string]string{
+		"title":   title,
+		"message": msg,
+	})
 }
 
 func (n *HANotifier) post(ctx context.Context, path string, body any) error {

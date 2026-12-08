@@ -24,6 +24,10 @@ const (
 	OutcomeFailed       Outcome = "failed"
 	OutcomeWouldUpdate  Outcome = "would-update"
 	OutcomeWouldInstall Outcome = "would-install"
+	// OutcomeUnshared means the server unshared the pack. The instance keeps its
+	// files; its marker no longer names the pack.
+	OutcomeUnshared     Outcome = "unshared"
+	OutcomeWouldUnshare Outcome = "would-unshare"
 )
 
 // SyncResult describes one pack's state on this PC after a Sync pass.
@@ -73,6 +77,10 @@ func (r SyncResult) Line() string {
 		return fmt.Sprintf("%s: would update %s from v%d", r.Label(), r.Instance, r.FromVersion)
 	case OutcomeWouldInstall:
 		return fmt.Sprintf("%s: would install a new %s instance", r.Label(), r.Launcher)
+	case OutcomeUnshared:
+		return fmt.Sprintf("%s (%s): no longer shared; %s stays on this PC", r.Name, r.PackID, r.Instance)
+	case OutcomeWouldUnshare:
+		return fmt.Sprintf("%s (%s): would stop tracking %s, which stays on this PC", r.Name, r.PackID, r.Instance)
 	default:
 		if r.Instance != "" {
 			return fmt.Sprintf("%s: %s failed: %v", r.Label(), r.Instance, r.Err)
@@ -132,7 +140,7 @@ func Sync(ctx context.Context, c *client.Client, launchers []launcher.Launcher, 
 	if err != nil {
 		return nil, fmt.Errorf("listing packs: %w", err)
 	}
-	var results []SyncResult
+	results := syncUnshared(ctx, c, packs, byPack, opts)
 	for _, p := range packs {
 		m, err := c.LatestManifest(ctx, p.PackID)
 		if err != nil {
@@ -157,6 +165,60 @@ func Sync(ctx context.Context, c *client.Client, launchers []launcher.Launcher, 
 		}
 	}
 	return results, nil
+}
+
+// syncUnshared handles packs the server has unshared. Each local instance of such
+// a pack keeps its folder and files; only its marker drops the pack ID, so the
+// notice is returned once. A pack that is listed again (re-shared) is left alone.
+// If the server cannot say what was unshared, nothing changes.
+func syncUnshared(ctx context.Context, c *client.Client, packs []client.PackSummary, byPack map[string][]localInstance, opts SyncOptions) []SyncResult {
+	gone, err := c.ListUnshared(ctx)
+	if err != nil {
+		slog.Warn("cannot list unshared packs", "err", err)
+		return nil
+	}
+	shared := make(map[string]bool, len(packs))
+	for _, p := range packs {
+		shared[p.PackID] = true
+	}
+	var results []SyncResult
+	seen := map[string]bool{}
+	for _, u := range gone { // newest first: the first entry for a pack wins
+		if seen[u.PackID] || shared[u.PackID] {
+			continue
+		}
+		seen[u.PackID] = true
+		for _, li := range byPack[u.PackID] {
+			results = append(results, unshareInstance(li, u, opts))
+		}
+	}
+	return results
+}
+
+// unshareInstance rewrites one instance's marker so it no longer belongs to the pack.
+func unshareInstance(li localInstance, u client.Unshared, opts SyncOptions) SyncResult {
+	name := u.Name
+	if name == "" {
+		name = li.inst.Name
+	}
+	r := SyncResult{
+		PackID:   u.PackID,
+		Name:     name,
+		Launcher: li.inst.Launcher,
+		Instance: li.inst.Launcher + "/" + li.inst.Name,
+		Dir:      li.inst.Dir,
+	}
+	if opts.DryRun {
+		r.Outcome = OutcomeWouldUnshare
+		return r
+	}
+	if err := markUnshared(li.inst, li.state, u.UnsharedAt); err != nil {
+		r.Outcome = OutcomeFailed
+		r.Err = fmt.Errorf("cannot update %s: %w", StateFile, err)
+		return r
+	}
+	r.Outcome = OutcomeUnshared
+	return r
 }
 
 // syncInstance brings one local instance up to m, unless the game is using it.

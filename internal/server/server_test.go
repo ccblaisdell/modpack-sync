@@ -22,14 +22,20 @@ import (
 
 const testToken = "test-token"
 
-// fakeNotifier records publishes on a channel.
+// fakeNotifier records publishes and unshares on channels.
 type fakeNotifier struct {
-	got chan PackSummary
-	err error
+	got      chan PackSummary
+	unshared chan UnsharedPack
+	err      error
 }
 
 func (f *fakeNotifier) Published(ctx context.Context, p PackSummary) error {
 	f.got <- p
+	return f.err
+}
+
+func (f *fakeNotifier) Unshared(ctx context.Context, p UnsharedPack) error {
+	f.unshared <- p
 	return f.err
 }
 
@@ -41,7 +47,7 @@ type env struct {
 
 func newEnv(t *testing.T, maxBlob int64) *env {
 	t.Helper()
-	n := &fakeNotifier{got: make(chan PackSummary, 10)}
+	n := &fakeNotifier{got: make(chan PackSummary, 10), unshared: make(chan UnsharedPack, 10)}
 	srv, err := New(Config{
 		DataDir:      t.TempDir(),
 		PublishToken: testToken,

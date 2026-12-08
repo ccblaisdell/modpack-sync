@@ -37,7 +37,12 @@ func (s *Server) packDir(id string) string {
 // latestVersion returns the highest published version number for a pack, or 0
 // if it has none.
 func (s *Server) latestVersion(id string) (int, error) {
-	entries, err := os.ReadDir(s.packDir(id))
+	return latestVersionIn(s.packDir(id))
+}
+
+// latestVersionIn is latestVersion for a pack folder at dir.
+func latestVersionIn(dir string) (int, error) {
+	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
@@ -62,8 +67,13 @@ func (s *Server) latestVersion(id string) (int, error) {
 // readVersion loads a stored manifest. It returns an error wrapping
 // fs.ErrNotExist if that version does not exist.
 func (s *Server) readVersion(id string, n int) (manifest.Manifest, error) {
+	return readVersionIn(s.packDir(id), n)
+}
+
+// readVersionIn is readVersion for a pack folder at dir.
+func readVersionIn(dir string, n int) (manifest.Manifest, error) {
 	var m manifest.Manifest
-	data, err := os.ReadFile(filepath.Join(s.packDir(id), fmt.Sprintf("%d.json", n)))
+	data, err := os.ReadFile(filepath.Join(dir, fmt.Sprintf("%d.json", n)))
 	if err != nil {
 		return m, err
 	}

@@ -44,6 +44,7 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("GET /{$}", h.index)
 	h.mux.HandleFunc("GET /api/state", h.state)
 	h.mux.HandleFunc("POST /api/publish", h.guard(h.publish))
+	h.mux.HandleFunc("POST /api/unshare", h.guard(h.unshare))
 	h.mux.HandleFunc("POST /api/reveal", h.guard(h.reveal))
 	h.mux.HandleFunc("POST /api/sync-now", h.guard(h.syncNow))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +92,21 @@ func (h *uiHandler) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *uiHandler) unshare(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PackID string `json:"pack_id"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	u, err := h.svc.Unshare(r.Context(), req.PackID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": u.Name})
 }
 
 func (h *uiHandler) reveal(w http.ResponseWriter, r *http.Request) {

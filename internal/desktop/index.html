@@ -84,6 +84,7 @@ main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 h1 { font-size: 28px; margin: 0; }
 h2 { font-size: 20px; margin: 32px 0 6px; }
+h3.group-head { font-size: 17px; margin: 20px 0 2px; display: flex; align-items: center; gap: 8px; }
 .lead { color: var(--muted); margin: 4px 0 14px; }
 .card {
   background: var(--card);
@@ -110,11 +111,21 @@ h2 { font-size: 20px; margin: 32px 0 6px; }
 .s-needs-modrinth-import { color: var(--todo); background: var(--todo-bg); }
 .s-not-installed { color: var(--idle); background: var(--idle-bg); }
 .s-error { color: var(--bad); background: var(--bad-bg); }
+.count {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--idle-bg);
+  border-radius: 999px;
+  padding: 1px 10px;
+}
 .steps { margin: 12px 0 0; padding-left: 20px; }
 .steps li { margin: 4px 0; }
 .hint { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
 .grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
+.toolbar { display: grid; gap: 8px; margin: 10px 0 4px; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 label { font-size: 14px; color: var(--muted); display: block; }
 input, select, textarea {
   font: inherit;
@@ -137,8 +148,9 @@ button {
   color: var(--accent-ink);
 }
 button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button.quiet { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
 button:disabled { opacity: 0.5; cursor: default; }
-.empty { color: var(--muted); padding: 12px 0; }
+.empty { color: var(--muted); padding: 12px 0; margin: 0; }
 .banner {
   border-radius: 12px;
   padding: 12px 14px;
@@ -146,6 +158,14 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: var(--bad-bg);
   color: var(--bad);
 }
+.confirm {
+  border: 1px solid var(--wait);
+  background: var(--wait-bg);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-top: 12px;
+}
+.confirm p { margin: 0; }
 .toast {
   position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
   background: var(--ink); color: var(--bg);
@@ -171,11 +191,71 @@ button:disabled { opacity: 0.5; cursor: default; }
 
   <h2>Shared packs</h2>
   <p class="lead">Packs your family has shared. They update on this PC by themselves when Minecraft is closed.</p>
+  <div class="toolbar">
+    <input type="search" id="shared-search" placeholder="Search shared packs" aria-label="Search shared packs">
+    <div class="filters">
+      <label>Sort
+        <select id="shared-sort">
+          <option value="name">Name (A–Z)</option>
+          <option value="published">Recently published</option>
+        </select>
+      </label>
+      <label>Launcher
+        <select id="shared-launcher">
+          <option value="all">All</option>
+          <option value="curseforge">CurseForge</option>
+          <option value="modrinth">Modrinth</option>
+        </select>
+      </label>
+      <label>Status
+        <select id="shared-status">
+          <option value="all">All</option>
+          <option value="up-to-date">Up to date</option>
+          <option value="attention">Needs attention</option>
+        </select>
+      </label>
+    </div>
+  </div>
   <div id="packs"></div>
+  <p class="empty hidden" id="packs-empty"></p>
 
   <h2>Your packs on this PC</h2>
   <p class="lead" id="publish-help">Write a short note about what changed, then press Publish to share it with everyone.</p>
-  <div id="local"></div>
+  <div class="toolbar">
+    <input type="search" id="local-search" placeholder="Search your packs" aria-label="Search your packs">
+    <div class="filters">
+      <label>Sort
+        <select id="local-sort">
+          <option value="name">Name (A–Z)</option>
+          <option value="modified">Recently modified</option>
+        </select>
+      </label>
+      <label>Launcher
+        <select id="local-launcher">
+          <option value="all">All</option>
+          <option value="curseforge">CurseForge</option>
+          <option value="modrinth">Modrinth</option>
+        </select>
+      </label>
+      <label>Shared
+        <select id="local-shared">
+          <option value="all">All</option>
+          <option value="shared">Shared</option>
+          <option value="not-shared">Not shared</option>
+        </select>
+      </label>
+    </div>
+  </div>
+  <section class="group" id="group-curseforge">
+    <h3 class="group-head">CurseForge <span class="count" data-count>0</span></h3>
+    <p class="empty hidden" data-empty></p>
+    <div data-rows></div>
+  </section>
+  <section class="group" id="group-modrinth">
+    <h3 class="group-head">Modrinth <span class="count" data-count>0</span></h3>
+    <p class="empty hidden" data-empty></p>
+    <div data-rows></div>
+  </section>
 </main>
 <div id="toast" class="toast hidden" role="status"></div>
 
@@ -191,10 +271,22 @@ button:disabled { opacity: 0.5; cursor: default; }
     "not-installed": "Not on this PC",
     "error": "Problem"
   };
+  // Statuses that the "Needs attention" filter shows.
+  var ATTENTION = { "waiting-for-game": true, "needs-modrinth-import": true, "error": true, "not-installed": true };
 
   var LOADERS = ["fabric", "quilt", "forge", "neoforge"];
-  var localRows = new Map();
+  var GROUPS = ["curseforge", "modrinth"];
+  var LABEL = { curseforge: "CurseForge", modrinth: "Modrinth" };
+  var APP_NAME = { curseforge: "CurseForge App", modrinth: "Modrinth App" };
+  var PREF_KEYS = {
+    local: { key: "packshare.localView", fields: [["sort", "local-sort", "name"], ["launcher", "local-launcher", "all"], ["shared", "local-shared", "all"]] },
+    shared: { key: "packshare.sharedView", fields: [["sort", "shared-sort", "name"], ["launcher", "shared-launcher", "all"], ["status", "shared-status", "all"]] }
+  };
+
+  var sharedRows = new Map();
+  var groupRows = { curseforge: new Map(), modrinth: new Map() };
   var lastState = null;
+  var canPublish = false;
 
   function el(tag, props, children) {
     var node = document.createElement(tag);
@@ -202,7 +294,6 @@ button:disabled { opacity: 0.5; cursor: default; }
       Object.keys(props).forEach(function (k) {
         if (k === "text") node.textContent = props[k];
         else if (k === "class") node.className = props[k];
-        else if (k === "on") Object.keys(props.on).forEach(function (ev) { node.addEventListener(ev, props.on[ev]); });
         else node.setAttribute(k, props[k]);
       });
     }
@@ -233,95 +324,230 @@ button:disabled { opacity: 0.5; cursor: default; }
     toastTimer = setTimeout(function () { t.classList.add("hidden"); }, 4000);
   }
 
-  function badge(status) {
-    return el("span", { class: "badge s-" + status, text: STATUS_TEXT[status] || status });
-  }
-
   function launcherName(l) {
     return l === "modrinth" ? "Modrinth App" : l === "curseforge" ? "CurseForge App" : l;
   }
 
-  function renderPacks(state) {
-    var box = document.getElementById("packs");
-    box.textContent = "";
-    if (!state.packs.length) {
-      box.appendChild(el("p", { class: "empty", text: state.server_ok ? "No shared packs yet." : "Cannot reach the home server right now." }));
-      return;
-    }
-    state.packs.forEach(function (p) {
-      var card = el("div", { class: "card" });
-      card.appendChild(el("div", { class: "row-head" }, [
-        el("p", { class: "name", text: p.name + " · v" + p.version }),
-        badge(p.status)
-      ]));
-      var meta = "Shared by " + (p.published_by || "someone") + " · " + launcherName(p.launcher);
-      if (p.minecraft) meta += " · Minecraft " + p.minecraft;
-      card.appendChild(el("p", { class: "meta", text: meta }));
-      if (p.note) card.appendChild(el("p", { class: "note", text: "What changed: " + p.note }));
-      if (p.message && p.status === "error") card.appendChild(el("p", { class: "hint", text: p.message }));
-      if (p.status === "waiting-for-game") {
-        card.appendChild(el("p", { class: "hint", text: "This update will install when you close Minecraft." }));
-      }
+  function time(s) {
+    var t = s ? Date.parse(s) : NaN;
+    return isNaN(t) ? 0 : t;
+  }
 
-      if (p.status === "needs-modrinth-import") {
-        card.appendChild(el("p", { class: "hint", text: "To add this pack to the Modrinth App, do these steps once:" }));
-        card.appendChild(el("ol", { class: "steps" }, [
-          el("li", { text: "Open the Modrinth App." }),
-          el("li", { text: "Click + (Add instance)." }),
-          el("li", { text: "Click Import, then From file." }),
-          el("li", { text: "Choose the file from the Show file button below." }),
-        ]));
-        card.appendChild(el("p", { class: "hint", text: "Modrinth will say the pack is untrusted. That is expected, because it comes from your own home server." }));
-        if (p.import_path) {
-          card.appendChild(el("div", { class: "actions" }, [
-            el("button", {
-              type: "button", class: "secondary", text: "Show file",
-              on: { click: function () {
-                api("/api/reveal", { path: p.import_path }).catch(function (e) { toast(e.message); });
-              } }
-            })
-          ]));
-        }
-      }
-      box.appendChild(card);
+  // ---- Stored view settings (sort and filters). Storage can be blocked, so every access is guarded.
+
+  function readView(section) {
+    var cfg = PREF_KEYS[section];
+    var saved = {};
+    try {
+      var raw = window.localStorage.getItem(cfg.key);
+      if (raw) saved = JSON.parse(raw) || {};
+    } catch (e) {
+      saved = {};
+    }
+    cfg.fields.forEach(function (f) {
+      var select = document.getElementById(f[1]);
+      var v = typeof saved[f[0]] === "string" ? saved[f[0]] : f[2];
+      var ok = Array.prototype.some.call(select.options, function (o) { return o.value === v; });
+      select.value = ok ? v : f[2];
     });
   }
 
-  function renderLocal(state) {
-    var box = document.getElementById("local");
-    var seen = new Set();
-    if (!state.local.length) {
-      box.textContent = "";
-      box.appendChild(el("p", { class: "empty", text: "No Minecraft packs found on this PC yet." }));
-      localRows.clear();
-      return;
+  function writeView(section) {
+    var cfg = PREF_KEYS[section];
+    var out = {};
+    cfg.fields.forEach(function (f) { out[f[0]] = document.getElementById(f[1]).value; });
+    try {
+      window.localStorage.setItem(cfg.key, JSON.stringify(out));
+    } catch (e) {
+      // Storage is blocked: the choice lasts until the page closes.
     }
-    if (box.firstChild && box.firstChild.classList && box.firstChild.classList.contains("empty")) box.textContent = "";
+  }
 
-    var publishOn = state.can_publish;
-    state.local.forEach(function (inst) {
-      seen.add(inst.instance);
-      var row = localRows.get(inst.instance);
+  function val(id) { return document.getElementById(id).value; }
+  function query(section) { return document.getElementById(section + "-search").value.trim().toLowerCase(); }
+  function contains(text, q) { return !q || String(text || "").toLowerCase().indexOf(q) !== -1; }
+
+  // ---- Keep focus and caret through a re-render, so a poll never drops what the user is typing.
+
+  function keepFocus(fn) {
+    var a = document.activeElement;
+    var isText = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && typeof a.selectionStart === "number";
+    var start = isText ? a.selectionStart : 0;
+    var end = isText ? a.selectionEnd : 0;
+    fn();
+    if (a && a !== document.body && a !== document.activeElement && a.isConnected && typeof a.focus === "function") {
+      a.focus({ preventScroll: true });
+      if (isText) {
+        try { a.setSelectionRange(start, end); } catch (e) { /* not a text field any more */ }
+      }
+    }
+  }
+
+  // reconcile keeps one persistent row per key. Rows are updated in place, and
+  // moved only when the sort order changes, so inputs keep their text and focus.
+  function reconcile(container, rows, entries, make, update) {
+    var keep = new Set();
+    var ordered = [];
+    entries.forEach(function (e) {
+      keep.add(e.key);
+      var row = rows.get(e.key);
       if (!row) {
-        row = buildLocalRow(inst, publishOn);
-        localRows.set(inst.instance, row);
-        box.appendChild(row.card);
+        row = make(e.data);
+        rows.set(e.key, row);
       }
-      updateLocalRow(row, inst);
+      row.card.classList.toggle("hidden", !e.visible);
+      update(row, e.data);
+      ordered.push(row);
     });
-    localRows.forEach(function (row, key) {
-      if (!seen.has(key)) {
+    rows.forEach(function (row, key) {
+      if (!keep.has(key)) {
         row.card.remove();
-        localRows.delete(key);
+        rows.delete(key);
       }
     });
-    document.getElementById("publish-help").textContent = publishOn
-      ? "Write a short note about what changed, then press Publish to share it with everyone."
-      : "Publishing is off on this PC. Add a publish_token to the Pack Share config file to share packs from here.";
+    ordered.forEach(function (row, i) {
+      if (container.children[i] !== row.card) container.insertBefore(row.card, container.children[i] || null);
+    });
   }
 
-  // buildLocalRow creates the row once. Its text fields are kept across polls so typing is not lost.
-  function buildLocalRow(inst, publishOn) {
+  // ---- Unshare: a button that opens an in-page confirm step (no browser dialogs).
+
+  function buildUnshare() {
+    var btn = el("button", { type: "button", class: "quiet", text: "Unshare" });
+    var question = el("p", {});
+    var yes = el("button", { type: "button", class: "quiet", text: "Yes, stop sharing" });
+    var no = el("button", { type: "button", class: "secondary", text: "Cancel" });
+    var box = el("div", { class: "confirm hidden" }, [question, el("div", { class: "actions" }, [yes, no])]);
+    var ctl = { btn: btn, question: question, box: box, target: null };
+
+    btn.addEventListener("click", function () {
+      box.classList.remove("hidden");
+      btn.classList.add("hidden");
+    });
+    no.addEventListener("click", function () {
+      box.classList.add("hidden");
+      btn.classList.remove("hidden");
+    });
+    yes.addEventListener("click", function () {
+      var t = ctl.target;
+      if (!t) return;
+      yes.disabled = true;
+      yes.textContent = "Stopping…";
+      api("/api/unshare", { pack_id: t.packId }).then(function () {
+        toast("Stopped sharing " + t.name + ". Your copy stays on this PC.");
+        setTimeout(refresh, 1500);
+      }).catch(function (e) {
+        toast(e.message);
+      }).finally(function () {
+        yes.disabled = false;
+        yes.textContent = "Yes, stop sharing";
+        box.classList.add("hidden");
+        btn.classList.remove("hidden");
+      });
+    });
+    return ctl;
+  }
+
+  // updateUnshare shows the control only when this PC can publish and the pack is shared.
+  function updateUnshare(ctl, packId, name, show) {
+    ctl.target = show ? { packId: packId, name: name } : null;
+    ctl.question.textContent = "Stop sharing " + name + "? Other PCs keep their copy but stop getting updates.";
+    if (!show) ctl.box.classList.add("hidden");
+    ctl.btn.classList.toggle("hidden", !show || !ctl.box.classList.contains("hidden"));
+  }
+
+  // ---- Shared packs
+
+  function buildSharedRow(p) {
+    var title = el("p", { class: "name" });
+    var badge = el("span", { class: "badge" });
+    var meta = el("p", { class: "meta" });
+    var note = el("p", { class: "note" });
+    var message = el("p", { class: "hint" });
+    var waiting = el("p", { class: "hint", text: "This update will install when you close Minecraft." });
+    var importBox = el("div", { class: "hidden" }, [
+      el("p", { class: "hint", text: "To add this pack to the Modrinth App, do these steps once:" }),
+      el("ol", { class: "steps" }, [
+        el("li", { text: "Open the Modrinth App." }),
+        el("li", { text: "Click + (Add instance)." }),
+        el("li", { text: "Click Import, then From file." }),
+        el("li", { text: "Choose the file from the Show file button below." })
+      ]),
+      el("p", { class: "hint", text: "Modrinth will say the pack is untrusted. That is expected, because it comes from your own home server." }),
+      el("div", { class: "actions" }, [])
+    ]);
+    var row = { card: null, title: title, badge: badge, meta: meta, note: note, message: message, waiting: waiting,
+      importBox: importBox, importPath: "", showBtn: null, unshare: buildUnshare() };
+    row.showBtn = el("button", { type: "button", class: "secondary", text: "Show file" });
+    importBox.lastChild.appendChild(row.showBtn);
+    row.showBtn.addEventListener("click", function () {
+      api("/api/reveal", { path: row.importPath }).catch(function (e) { toast(e.message); });
+    });
+    row.card = el("div", { class: "card" }, [
+      el("div", { class: "row-head" }, [title, badge]),
+      meta, note, message, waiting, importBox,
+      el("div", { class: "actions" }, [row.unshare.btn]),
+      row.unshare.box
+    ]);
+    return row;
+  }
+
+  function updateSharedRow(row, p) {
+    row.title.textContent = p.name + " · v" + p.version;
+    row.badge.className = "badge s-" + p.status;
+    row.badge.textContent = STATUS_TEXT[p.status] || p.status;
+    var meta = "Shared by " + (p.published_by || "someone") + " · " + launcherName(p.launcher);
+    if (p.minecraft) meta += " · Minecraft " + p.minecraft;
+    row.meta.textContent = meta;
+    row.note.textContent = p.note ? "What changed: " + p.note : "";
+    row.note.classList.toggle("hidden", !p.note);
+    var showMessage = !!p.message && p.status === "error";
+    row.message.textContent = showMessage ? p.message : "";
+    row.message.classList.toggle("hidden", !showMessage);
+    row.waiting.classList.toggle("hidden", p.status !== "waiting-for-game");
+    var needsImport = p.status === "needs-modrinth-import";
+    row.importBox.classList.toggle("hidden", !needsImport);
+    row.importPath = p.import_path || "";
+    row.showBtn.classList.toggle("hidden", !row.importPath);
+    updateUnshare(row.unshare, p.pack_id, p.name, canPublish);
+  }
+
+  function renderShared(state) {
+    var q = query("shared");
+    var sort = val("shared-sort");
+    var launcherF = val("shared-launcher");
+    var statusF = val("shared-status");
+    var entries = state.packs.map(function (p) {
+      var statusOk = statusF === "all" ||
+        (statusF === "up-to-date" ? p.status === "up-to-date" : !!ATTENTION[p.status]);
+      return {
+        key: p.pack_id,
+        data: p,
+        visible: (launcherF === "all" || p.launcher === launcherF) && statusOk &&
+          (contains(p.name, q) || contains(p.note, q))
+      };
+    });
+    entries.sort(function (a, b) {
+      if (sort === "published") {
+        var d = time(b.data.published_at) - time(a.data.published_at);
+        if (d) return d;
+      }
+      return a.data.name.toLowerCase() < b.data.name.toLowerCase() ? -1 : a.data.name.toLowerCase() > b.data.name.toLowerCase() ? 1 : 0;
+    });
+    reconcile(document.getElementById("packs"), sharedRows, entries, buildSharedRow, updateSharedRow);
+
+    var visible = entries.filter(function (e) { return e.visible; }).length;
+    var msg = "";
+    if (!state.packs.length) msg = state.server_ok ? "No shared packs yet." : "Cannot reach the home server right now.";
+    else if (!visible) msg = "No shared packs match your search or filters.";
+    var empty = document.getElementById("packs-empty");
+    empty.textContent = msg;
+    empty.classList.toggle("hidden", !msg);
+  }
+
+  // ---- Your packs on this PC, grouped by launcher
+
+  function buildLocalRow(inst) {
     var noteInput = el("input", { type: "text", maxlength: "300", placeholder: "What changed? (for example: added Create)" });
     var noteLabel = el("label", null, [el("span", { text: "Note" }), noteInput]);
     var mcInput = el("input", { type: "text", placeholder: "1.21.1" });
@@ -333,15 +559,21 @@ button:disabled { opacity: 0.5; cursor: default; }
       el("label", null, [el("span", { text: "Loader version" }), loaderVersion])
     ]);
     var publishBtn = el("button", { type: "button", text: "Publish" });
+    var unshare = buildUnshare();
     var sub = el("p", { class: "meta" });
     var titleLine = el("p", { class: "name" });
-    var head = el("div", { class: "row-head" }, [titleLine, sub]);
-    var actions = el("div", { class: "actions" }, [publishBtn]);
+    var tag = el("span", { class: "badge s-not-installed hidden", text: "No longer shared" });
+    var head = el("div", { class: "row-head" }, [titleLine, tag]);
     var grid = el("div", { class: "grid" }, [noteLabel]);
-    var card = el("div", { class: "card" }, [head, grid, extra, actions]);
+    var card = el("div", { class: "card" }, [
+      head, sub, grid, extra,
+      el("div", { class: "actions" }, [publishBtn, unshare.btn]),
+      unshare.box
+    ]);
 
-    var row = { card: card, titleLine: titleLine, sub: sub, extra: extra, mcInput: mcInput, loaderSelect: loaderSelect,
-      loaderVersion: loaderVersion, noteInput: noteInput, publishBtn: publishBtn, instance: inst.instance };
+    var row = { card: card, titleLine: titleLine, sub: sub, tag: tag, extra: extra, mcInput: mcInput,
+      loaderSelect: loaderSelect, loaderVersion: loaderVersion, noteInput: noteInput, publishBtn: publishBtn,
+      unshare: unshare, instance: inst.instance };
 
     publishBtn.addEventListener("click", function () {
       var body = { instance: row.instance, note: noteInput.value.trim() };
@@ -364,9 +596,6 @@ button:disabled { opacity: 0.5; cursor: default; }
         publishBtn.textContent = "Publish";
       });
     });
-    if (!publishOn) {
-      publishBtn.classList.add("hidden");
-    }
     return row;
   }
 
@@ -381,10 +610,59 @@ button:disabled { opacity: 0.5; cursor: default; }
     }
     if (inst.minecraft) parts.push("Minecraft " + inst.minecraft);
     row.sub.textContent = parts.join(" · ");
+    row.tag.classList.toggle("hidden", !inst.previous_pack_id);
+    row.publishBtn.classList.toggle("hidden", !canPublish);
+    updateUnshare(row.unshare, inst.pack_id, inst.name, !!inst.pack_id && canPublish);
     var needsVersions = inst.launcher === "modrinth" && !inst.minecraft;
     row.extra.classList.toggle("hidden", !needsVersions);
     if (needsVersions && inst.loader) row.loaderSelect.value = inst.loader;
   }
+
+  function renderLocal(state) {
+    var q = query("local");
+    var sort = val("local-sort");
+    var launcherF = val("local-launcher");
+    var sharedF = val("local-shared");
+    var installed = {};
+    (state.launchers || []).forEach(function (l) { installed[l.launcher] = l.installed; });
+
+    GROUPS.forEach(function (g) {
+      var section = document.getElementById("group-" + g);
+      var insts = state.local.filter(function (inst) { return inst.launcher === g; });
+      var entries = insts.map(function (inst) {
+        return {
+          key: inst.instance,
+          data: inst,
+          visible: contains(inst.name, q) && (sharedF === "all" || (sharedF === "shared") === !!inst.pack_id)
+        };
+      });
+      entries.sort(function (a, b) {
+        if (sort === "modified") {
+          var d = time(b.data.modified) - time(a.data.modified);
+          if (d) return d;
+        }
+        return a.data.name.toLowerCase() < b.data.name.toLowerCase() ? -1 : a.data.name.toLowerCase() > b.data.name.toLowerCase() ? 1 : 0;
+      });
+      reconcile(section.querySelector("[data-rows]"), groupRows[g], entries, buildLocalRow, updateLocalRow);
+
+      section.classList.toggle("hidden", launcherF !== "all" && launcherF !== g);
+      section.querySelector("[data-count]").textContent = String(insts.length);
+      var visible = entries.filter(function (e) { return e.visible; }).length;
+      var msg = "";
+      if (installed[g] === false) msg = APP_NAME[g] + " is not installed on this PC.";
+      else if (!insts.length) msg = "No " + LABEL[g] + " packs found on this PC.";
+      else if (!visible) msg = "No packs match your search or filters.";
+      var empty = section.querySelector("[data-empty]");
+      empty.textContent = msg;
+      empty.classList.toggle("hidden", !msg);
+    });
+
+    document.getElementById("publish-help").textContent = canPublish
+      ? "Write a short note about what changed, then press Publish to share it with everyone."
+      : "Publishing is off on this PC. Add a publish_token to the Pack Share config file to share packs from here.";
+  }
+
+  // ---- Page
 
   function renderBanner(state) {
     var b = document.getElementById("banner");
@@ -399,16 +677,37 @@ button:disabled { opacity: 0.5; cursor: default; }
       : "Home server is not reachable";
   }
 
+  // render redraws from the last state. It reads the sort and filter controls, so
+  // changing a control or typing in a search box needs no request.
+  function render() {
+    if (!lastState) return;
+    keepFocus(function () {
+      renderShared(lastState);
+      renderLocal(lastState);
+    });
+  }
+
   function refresh() {
     return api("/api/state").then(function (state) {
       lastState = state;
+      canPublish = !!state.can_publish;
       renderBanner(state);
-      renderPacks(state);
-      renderLocal(state);
+      render();
     }).catch(function (e) {
       document.getElementById("server-line").textContent = "Cannot reach Pack Share: " + e.message;
     });
   }
+
+  ["local", "shared"].forEach(function (section) {
+    readView(section);
+    PREF_KEYS[section].fields.forEach(function (f) {
+      document.getElementById(f[1]).addEventListener("change", function () {
+        writeView(section);
+        render();
+      });
+    });
+    document.getElementById(section + "-search").addEventListener("input", render);
+  });
 
   document.getElementById("check-now").addEventListener("click", function () {
     api("/api/sync-now", {}).then(function () {

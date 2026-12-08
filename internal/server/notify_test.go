@@ -88,3 +88,25 @@ func TestHANotifierReportsErrors(t *testing.T) {
 		t.Fatalf("Published error = %v, want HTTP 500", err)
 	}
 }
+
+func TestHANotifierUnsharedEvent(t *testing.T) {
+	var reqs []recordedRequest
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		reqs = append(reqs, recordedRequest{Path: r.URL.Path, Auth: r.Header.Get("Authorization"), Body: body})
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	n := &HANotifier{BaseURL: ts.URL, Token: "sup-token", Client: &http.Client{Timeout: time.Second}}
+	if err := n.Unshared(context.Background(), UnsharedPack{PackID: "k3x9q2", Name: "Skyblock Adventure"}); err != nil {
+		t.Fatalf("Unshared: %v", err)
+	}
+	if len(reqs) != 1 || reqs[0].Path != "/core/api/events/packshare_unshared" {
+		t.Fatalf("requests = %+v, want one packshare_unshared event", reqs)
+	}
+	if reqs[0].Body["pack_id"] != "k3x9q2" || reqs[0].Body["name"] != "Skyblock Adventure" {
+		t.Errorf("event body = %v", reqs[0].Body)
+	}
+}

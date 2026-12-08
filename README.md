@@ -21,6 +21,11 @@ files by SHA-256 under `/share/packshare/` and serves the version manifests.
   add-on options (`/data/options.json`) fill in the same settings.
 - Publish token: set `publish_token` in the add-on options, or let the server generate one
   into `<data>/publish-token`. Writes need `Authorization: Bearer <token>`. Reads are open on the LAN.
+- Unsharing: `DELETE /api/packs/{id}` (token) takes a pack off the list. Its files move to
+  `unshared/` and nothing is deleted. PCs that still have a copy keep it, drop the pack ID from
+  its marker, and show "no longer shared" once. Publishing to the old ID later starts a new
+  version 1. `GET /api/unshared` lists the packs unshared in the last 30 days.
+  In the app, use **Unshare** on a shared pack or on your own published copy, then confirm.
 
 ## Install the server on Home Assistant
 

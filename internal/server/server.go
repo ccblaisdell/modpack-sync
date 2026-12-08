@@ -70,6 +70,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/packs/{id}/versions/latest", s.handleGetLatest)
 	s.mux.HandleFunc("GET /api/packs/{id}/versions/{n}", s.handleGetVersion)
 	s.mux.HandleFunc("POST /api/packs/{id}/versions", s.handlePublish)
+	s.mux.HandleFunc("DELETE /api/packs/{id}", s.handleUnsharePack)
+	s.mux.HandleFunc("GET /api/unshared", s.handleListUnshared)
 	s.mux.HandleFunc("GET /api/blobs/{sha}", s.handleGetBlob) // also serves HEAD
 	s.mux.HandleFunc("POST /api/blobs/{sha}", s.handlePutBlob)
 	return s, nil

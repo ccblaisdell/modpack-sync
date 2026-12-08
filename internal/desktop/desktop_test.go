@@ -35,6 +35,9 @@ type rig struct {
 	notes      []string
 	minecraft  bool // Minecraft is running
 	appRunning bool // Modrinth App is running
+	// unsharedDown makes GET /api/unshared fail, as if the server were unreachable
+	// for that one request.
+	unsharedDown bool
 
 	pubCF   string // publisher CurseForge instances folder
 	pubMR   string // publisher Modrinth data folder
@@ -58,19 +61,24 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packHTTP := httptest.NewServer(packSrv)
-	t.Cleanup(packHTTP.Close)
-
 	r := &rig{
 		t:       t,
 		ctx:     context.Background(),
-		server:  packHTTP.URL,
 		pubCF:   filepath.Join(root, "pub-cf"),
 		pubMR:   filepath.Join(root, "pub-mr"),
 		subCF:   filepath.Join(root, "sub-cf"),
 		subMR:   filepath.Join(root, "sub-mr"),
 		imports: filepath.Join(root, "imports"),
 	}
+	packHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/api/unshared" && r.unsharedDown {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		packSrv.ServeHTTP(w, req)
+	}))
+	t.Cleanup(packHTTP.Close)
+	r.server = packHTTP.URL
 	for _, d := range []string{r.pubCF, r.pubMR, r.subCF, r.subMR, r.imports} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)

@@ -1,5 +1,5 @@
 name: Pack Share
-version: "0.1.0"
+version: "0.2.0"
 slug: packshare
 description: Stores published modpack versions and notifies Home Assistant when one is published.
 arch:

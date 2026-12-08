@@ -184,6 +184,9 @@ func (s *Service) handle(r pack.SyncResult) {
 		if r.Created {
 			s.notify(fmt.Sprintf("%s is ready to add to Modrinth: open Pack Share", r.Name))
 		}
+	case pack.OutcomeUnshared:
+		// The marker no longer names the pack, so this runs once per instance.
+		s.notify(fmt.Sprintf("%s is no longer shared. Your copy stays on this PC", r.Name))
 	case pack.OutcomeFailed:
 		s.opts.Logger.Warn("sync problem", "detail", r.Line())
 	}
@@ -219,12 +222,20 @@ func (s *Service) notify(body string) {
 
 // State is what GET /api/state returns.
 type State struct {
-	Server     string      `json:"server"`
-	ServerOK   bool        `json:"server_ok"`
-	CanPublish bool        `json:"can_publish"`
-	Error      string      `json:"error,omitempty"`
-	Packs      []PackView  `json:"packs"`
-	Local      []LocalView `json:"local"`
+	Server     string         `json:"server"`
+	ServerOK   bool           `json:"server_ok"`
+	CanPublish bool           `json:"can_publish"`
+	Error      string         `json:"error,omitempty"`
+	Packs      []PackView     `json:"packs"`
+	Local      []LocalView    `json:"local"`
+	Launchers  []LauncherView `json:"launchers"`
+}
+
+// LauncherView says whether one launcher is installed on this PC.
+type LauncherView struct {
+	Launcher  string `json:"launcher"` // NameModrinth or NameCurseForge
+	Name      string `json:"name"`     // display name
+	Installed bool   `json:"installed"`
 }
 
 // PackView is one published pack and its status on this PC.
@@ -244,15 +255,18 @@ type PackView struct {
 
 // LocalView is one instance in either launcher on this PC.
 type LocalView struct {
-	Launcher         string `json:"launcher"`
-	Name             string `json:"name"`
-	Instance         string `json:"instance"` // "<launcher>/<name>"
-	PackID           string `json:"pack_id,omitempty"`
-	InstalledVersion int    `json:"installed_version,omitempty"`
-	PublishedVersion int    `json:"published_version,omitempty"`
-	Minecraft        string `json:"minecraft"`
-	LoaderType       string `json:"loader"`
-	LoaderVersion    string `json:"loader_version"`
+	Launcher         string     `json:"launcher"`
+	Name             string     `json:"name"`
+	Instance         string     `json:"instance"` // "<launcher>/<name>"
+	PackID           string     `json:"pack_id,omitempty"`
+	InstalledVersion int        `json:"installed_version,omitempty"`
+	PublishedVersion int        `json:"published_version,omitempty"`
+	Minecraft        string     `json:"minecraft"`
+	LoaderType       string     `json:"loader"`
+	LoaderVersion    string     `json:"loader_version"`
+	Modified         time.Time  `json:"modified"`                   // the instance folder's modification time
+	PreviousPackID   string     `json:"previous_pack_id,omitempty"` // set once the pack was unshared
+	UnsharedAt       *time.Time `json:"unshared_at,omitempty"`
 }
 
 // State reads the server's pack list and this PC's instances.
@@ -293,14 +307,41 @@ func (s *Service) State(ctx context.Context) State {
 		v.Status, v.Message, v.ImportPath = ps.status, ps.message, ps.importPath
 		st.Packs = append(st.Packs, v)
 	}
-	st.Local = s.localInstances(latest)
+	launchers := s.opts.Launchers()
+	st.Launchers = launcherViews(launchers)
+	st.Local = s.localInstances(launchers, latest)
 	return st
 }
 
+// launcherViews reports the two launchers and whether each is installed here.
+// A Modrinth or CurseForge launcher counts as installed when its folder exists.
+func launcherViews(ls []launcher.Launcher) []LauncherView {
+	present := map[string]bool{}
+	for _, l := range ls {
+		switch v := l.(type) {
+		case launcher.Modrinth:
+			present[l.Name()] = isDir(v.DataDir)
+		case launcher.CurseForge:
+			present[l.Name()] = isDir(v.InstancesDir)
+		default:
+			present[l.Name()] = true
+		}
+	}
+	return []LauncherView{
+		{Launcher: launcher.NameModrinth, Name: "Modrinth App", Installed: present[launcher.NameModrinth]},
+		{Launcher: launcher.NameCurseForge, Name: "CurseForge App", Installed: present[launcher.NameCurseForge]},
+	}
+}
+
+func isDir(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
+}
+
 // localInstances lists every instance of both launchers, with its pack marker if any.
-func (s *Service) localInstances(latest map[string]client.PackSummary) []LocalView {
+func (s *Service) localInstances(launchers []launcher.Launcher, latest map[string]client.PackSummary) []LocalView {
 	out := []LocalView{}
-	for _, l := range s.opts.Launchers() {
+	for _, l := range launchers {
 		insts, err := l.Instances()
 		if err != nil {
 			s.opts.Logger.Warn("cannot list instances", "launcher", l.Name(), "err", err)
@@ -308,11 +349,19 @@ func (s *Service) localInstances(latest map[string]client.PackSummary) []LocalVi
 		}
 		for _, inst := range insts {
 			v := LocalView{Launcher: inst.Launcher, Name: inst.Name, Instance: inst.Launcher + "/" + inst.Name}
-			if st, ok, err := pack.ReadState(inst.Dir); err == nil && ok && st.PackID != "" {
-				v.PackID = st.PackID
-				v.InstalledVersion = st.Version
-				if p, ok := latest[st.PackID]; ok {
-					v.PublishedVersion = p.LatestVersion
+			if fi, err := os.Stat(inst.Dir); err == nil {
+				v.Modified = fi.ModTime()
+			}
+			if st, ok, err := pack.ReadState(inst.Dir); err == nil && ok {
+				if st.PackID != "" {
+					v.PackID = st.PackID
+					v.InstalledVersion = st.Version
+					if p, ok := latest[st.PackID]; ok {
+						v.PublishedVersion = p.LatestVersion
+					}
+				} else if st.PreviousPackID != "" {
+					v.PreviousPackID = st.PreviousPackID
+					v.UnsharedAt = st.UnsharedAt
 				}
 			}
 			mc, loader := pack.KnownVersions(inst)
@@ -406,6 +455,24 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishResul
 		return PublishResult{}, err
 	}
 	return PublishResult{PackID: m.PackID, Name: m.Name, Version: m.Version}, nil
+}
+
+// Unshare stops sharing a pack on the server. Local copies, including this PC's
+// own, are not deleted: the next sync only drops their pack ID, and each shows
+// a "no longer shared" notice once.
+func (s *Service) Unshare(ctx context.Context, packID string) (client.Unshared, error) {
+	if s.opts.Config.PublishToken == "" {
+		return client.Unshared{}, errors.New("this PC has no publish token; add publish_token to config.json")
+	}
+	if packID == "" {
+		return client.Unshared{}, errors.New("pack_id is required")
+	}
+	u, err := s.cli.Unshare(ctx, packID)
+	if err != nil {
+		return client.Unshared{}, err
+	}
+	s.SyncNow()
+	return u, nil
 }
 
 // Reveal shows a shell .mrpack in the file manager. Only .mrpack files inside
