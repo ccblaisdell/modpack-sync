@@ -47,6 +47,7 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("POST /api/unshare", h.guard(h.unshare))
 	h.mux.HandleFunc("POST /api/reveal", h.guard(h.reveal))
 	h.mux.HandleFunc("POST /api/sync-now", h.guard(h.syncNow))
+	h.mux.HandleFunc("POST /api/request-publish", h.guard(h.requestPublish))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.hosts[r.Host] {
 			http.Error(w, "unknown host", http.StatusForbidden)
@@ -121,6 +122,23 @@ func (h *uiHandler) reveal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) requestPublish(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PCID     string `json:"pc_id"`
+		Instance string `json:"instance"`
+		Note     string `json:"note"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	res, err := h.svc.RequestPublish(r.Context(), req.PCID, req.Instance, req.Note)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, res)
 }
 
 func (h *uiHandler) syncNow(w http.ResponseWriter, r *http.Request) {

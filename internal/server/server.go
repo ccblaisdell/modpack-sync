@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 )
 
 const defaultMaxBlobSize = 512 << 20 // 512 MiB
@@ -34,6 +35,8 @@ type Server struct {
 	log         *slog.Logger
 	maxBlob     int64
 	publishMu   sync.Mutex // serializes version assignment on publish
+	reqMu       sync.Mutex // serializes publish-request writes and dedupe
+	now         func() time.Time
 	mux         *http.ServeMux
 }
 
@@ -64,6 +67,7 @@ func New(cfg Config) (*Server, error) {
 		notifier:    cfg.Notifier,
 		log:         log,
 		maxBlob:     maxBlob,
+		now:         time.Now,
 		mux:         http.NewServeMux(),
 	}
 	s.mux.HandleFunc("GET /api/packs", s.handleListPacks)
@@ -74,6 +78,11 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/unshared", s.handleListUnshared)
 	s.mux.HandleFunc("GET /api/blobs/{sha}", s.handleGetBlob) // also serves HEAD
 	s.mux.HandleFunc("POST /api/blobs/{sha}", s.handlePutBlob)
+	s.mux.HandleFunc("PUT /api/pcs/{pc_id}", s.handlePutPC)
+	s.mux.HandleFunc("GET /api/pcs", s.handleListPCs)
+	s.mux.HandleFunc("POST /api/requests", s.handleCreateRequest)
+	s.mux.HandleFunc("GET /api/requests", s.handleListRequests)
+	s.mux.HandleFunc("PATCH /api/requests/{id}", s.handlePatchRequest)
 	return s, nil
 }
 

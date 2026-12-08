@@ -55,6 +55,10 @@ type Service struct {
 	results  []pack.SyncResult
 	notified map[string]bool // "pack|version|instance" waiting notices already shown
 
+	// publishMu runs one publish at a time: the UI's Publish and a publish
+	// requested from another PC both take it.
+	publishMu sync.Mutex
+
 	notifyWG sync.WaitGroup // notifications in flight (tests wait on it)
 }
 
@@ -113,6 +117,7 @@ func (s *Service) Run(ctx context.Context) {
 	if poll <= 0 {
 		poll = time.Duration(config.DefaultPollSeconds) * time.Second
 	}
+	go s.requestLoop(ctx)
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {
@@ -156,6 +161,9 @@ func (s *Service) pass(ctx context.Context) {
 		s.opts.Logger.Warn("cannot poke the Modrinth App", "err", err)
 	} else if n > 0 {
 		s.opts.Logger.Info("poked Modrinth instances", "count", n)
+	}
+	if ctx.Err() == nil {
+		s.pushInventory(ctx)
 	}
 }
 
@@ -236,6 +244,10 @@ type State struct {
 	Packs        []PackView     `json:"packs"`
 	Local        []LocalView    `json:"local"`
 	Launchers    []LauncherView `json:"launchers"`
+	// PCs are the other PCs that have reported, with their instances.
+	PCs []PCView `json:"pcs"`
+	// Requests are recent publish requests, made by or for any PC.
+	Requests []client.ShareRequest `json:"requests"`
 }
 
 // LauncherView says whether one launcher is installed on this PC.
@@ -274,6 +286,8 @@ type LocalView struct {
 	Modified         time.Time  `json:"modified"`                   // the instance folder's modification time
 	PreviousPackID   string     `json:"previous_pack_id,omitempty"` // set once the pack was unshared
 	UnsharedAt       *time.Time `json:"unshared_at,omitempty"`
+
+	dir string // the instance folder, for the inventory's mod count
 }
 
 // State reads the server's pack list and this PC's instances.
@@ -283,6 +297,8 @@ func (s *Service) State(ctx context.Context) State {
 		CanPublish: s.opts.Config.PublishToken != "",
 		Packs:      []PackView{},
 		Local:      []LocalView{},
+		PCs:        []PCView{},
+		Requests:   []client.ShareRequest{},
 	}
 	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -304,6 +320,17 @@ func (s *Service) State(ctx context.Context) State {
 	results := s.results
 	s.mu.Unlock()
 	statuses := statusByPack(results)
+
+	// Without the server there is nothing to show from it, so skip the calls
+	// rather than wait on each one in turn.
+	if st.ServerOK {
+		if pcs, err := s.cli.ListPCs(lctx); err == nil {
+			st.PCs = s.pcViews(pcs, latest, time.Now())
+		}
+		if reqs, err := s.cli.ListRequests(lctx, ""); err == nil {
+			st.Requests = reqs
+		}
+	}
 
 	for _, p := range packs {
 		v := PackView{
@@ -358,7 +385,7 @@ func (s *Service) localInstances(launchers []launcher.Launcher, latest map[strin
 			continue
 		}
 		for _, inst := range insts {
-			v := LocalView{Launcher: inst.Launcher, Name: inst.Name, Instance: inst.Launcher + "/" + inst.Name}
+			v := LocalView{Launcher: inst.Launcher, Name: inst.Name, Instance: inst.Launcher + "/" + inst.Name, dir: inst.Dir}
 			if fi, err := os.Stat(inst.Dir); err == nil {
 				v.Modified = fi.ModTime()
 			}
@@ -447,6 +474,13 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishResul
 	if err != nil {
 		return PublishResult{}, err
 	}
+	// A Modrinth instance needs its Minecraft version: the UI asks for it when
+	// the launcher does not say, and a remote request has no way to ask.
+	if inst.Launcher == launcher.NameModrinth && req.Minecraft == "" {
+		if mc, _ := pack.KnownVersions(inst); mc == "" {
+			return PublishResult{}, errors.New("Minecraft version is unknown for this Modrinth pack. Publish it on this PC and type the version in")
+		}
+	}
 	loader := ""
 	if req.Loader != "" {
 		loader = req.Loader
@@ -455,15 +489,19 @@ func (s *Service) Publish(ctx context.Context, req PublishRequest) (PublishResul
 		}
 	}
 	host, _ := os.Hostname()
+
+	s.publishMu.Lock()
 	m, err := pack.Publish(ctx, s.cli, inst, pack.PublishOptions{
 		Note:        req.Note,
 		Minecraft:   req.Minecraft,
 		Loader:      loader,
 		PublishedBy: host,
 	})
+	s.publishMu.Unlock()
 	if err != nil {
 		return PublishResult{}, err
 	}
+	s.pushInventory(ctx)
 	return PublishResult{PackID: m.PackID, Name: m.Name, Version: m.Version}, nil
 }
 
@@ -481,6 +519,7 @@ func (s *Service) Unshare(ctx context.Context, packID string) (client.Unshared, 
 	if err != nil {
 		return client.Unshared{}, err
 	}
+	// The sync pass that follows clears the marker and then sends the inventory.
 	s.SyncNow()
 	return u, nil
 }

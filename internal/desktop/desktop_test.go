@@ -22,6 +22,12 @@ import (
 
 const testToken = "test-token"
 
+// The subscriber PC in the rig reports itself with these example identifiers.
+const (
+	testPCID   = "pcsub001"
+	testPCName = "Example Subscriber"
+)
+
 // rig is a Pack Share server, a publisher and a subscriber PC, all in temp
 // folders, with the desktop service and its UI wired to a fake notifier.
 type rig struct {
@@ -93,7 +99,10 @@ func newRig(t *testing.T) *rig {
 		return nil
 	})
 	r.svc = New(Options{
-		Config:     config.Config{Server: r.server, PublishToken: testToken, PollSeconds: 60},
+		Config: config.Config{
+			Server: r.server, PublishToken: testToken, PollSeconds: 60,
+			PCID: testPCID, PCName: testPCName,
+		},
 		ImportsDir: r.imports,
 		Launchers: func() []launcher.Launcher {
 			return []launcher.Launcher{

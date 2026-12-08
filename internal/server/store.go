@@ -18,7 +18,7 @@ var errNoDataDir = errors.New("data directory is required")
 
 // ensureDirs creates the blob and pack directories under dir.
 func ensureDirs(dir string) error {
-	for _, d := range []string{"blobs", "packs"} {
+	for _, d := range []string{"blobs", "packs", "pcs", "requests"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
 			return err
 		}

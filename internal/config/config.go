@@ -3,6 +3,7 @@
 package config
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,11 +27,61 @@ type Config struct {
 	// FallbackServers are tried, in order, when Server cannot be reached, for
 	// example a Tailscale address used away from home. Optional.
 	FallbackServers []string `json:"fallback_servers,omitempty"`
+	// PCID identifies this PC to the server. It is random, made once, and kept.
+	PCID string `json:"pc_id"`
+	// PCName is the name other PCs show for this one. It defaults to the hostname
+	// and can be edited here.
+	PCName string `json:"pc_name"`
 }
 
-// Defaults returns the settings used when the file is missing.
+// Defaults returns the settings used when the file is missing. Load fills in
+// the PC identity, which Defaults leaves empty.
 func Defaults() Config {
 	return Config{Server: DefaultServer, PublishToken: "", PollSeconds: DefaultPollSeconds}
+}
+
+// pcIDAlphabet is the character set of a PC ID.
+const pcIDAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+// newPCID returns a random 8-character PC ID.
+func newPCID() (string, error) {
+	buf := make([]byte, 8)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	out := make([]byte, len(buf))
+	for i, b := range buf {
+		out[i] = pcIDAlphabet[int(b)%len(pcIDAlphabet)]
+	}
+	return string(out), nil
+}
+
+// defaultPCName is the hostname without a ".lan" or ".local" suffix.
+func defaultPCName(host string) string {
+	name := strings.TrimSuffix(strings.TrimSuffix(host, ".lan"), ".local")
+	if name == "" {
+		return "This PC"
+	}
+	return name
+}
+
+// fillIdentity gives cfg a PC ID and a PC name where it has none. It reports
+// whether anything changed, so Load knows to save the file.
+func fillIdentity(cfg *Config, host string) (bool, error) {
+	changed := false
+	if cfg.PCID == "" {
+		id, err := newPCID()
+		if err != nil {
+			return false, err
+		}
+		cfg.PCID = id
+		changed = true
+	}
+	if cfg.PCName == "" {
+		cfg.PCName = defaultPCName(host)
+		changed = true
+	}
+	return changed, nil
 }
 
 // DefaultPath is the config file for this user, e.g. ~/Library/Application Support/packshare/config.json.
@@ -46,8 +97,12 @@ func DefaultPath() (string, error) {
 // defaults there and returns them. Missing fields take their defaults.
 func Load(path string) (Config, error) {
 	cfg := Defaults()
+	host, _ := os.Hostname()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
+		if _, err := fillIdentity(&cfg, host); err != nil {
+			return cfg, err
+		}
 		if err := Save(path, cfg); err != nil {
 			return cfg, fmt.Errorf("creating %s: %w", path, err)
 		}
@@ -66,6 +121,16 @@ func Load(path string) (Config, error) {
 		cfg.PollSeconds = DefaultPollSeconds
 	}
 	cfg.FallbackServers = cleanServers(cfg.FallbackServers)
+	// Existing configs get a PC ID and name on first load, saved so they stay put.
+	changed, err := fillIdentity(&cfg, host)
+	if err != nil {
+		return cfg, err
+	}
+	if changed {
+		if err := Save(path, cfg); err != nil {
+			return cfg, fmt.Errorf("saving %s: %w", path, err)
+		}
+	}
 	return cfg, nil
 }
 

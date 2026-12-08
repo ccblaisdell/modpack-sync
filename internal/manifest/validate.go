@@ -11,8 +11,14 @@ import (
 
 var (
 	packIDPattern = regexp.MustCompile(`^[a-z0-9-]{3,40}$`)
+	pcIDPattern   = regexp.MustCompile(`^[a-z0-9]{8}$`)
 	sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
+
+// ValidPCID reports whether id is a legal PC ID: eight characters from a-z and 0-9.
+func ValidPCID(id string) bool {
+	return pcIDPattern.MatchString(id)
+}
 
 // ValidPackID reports whether id is a legal pack ID.
 func ValidPackID(id string) bool {

@@ -21,6 +21,11 @@ type API interface {
 	Publish(ctx context.Context, m manifest.Manifest) (manifest.Manifest, error)
 	Unshare(ctx context.Context, packID string) (Unshared, error)
 	ListUnshared(ctx context.Context) ([]Unshared, error)
+	PutPC(ctx context.Context, pcID string, inv PCInventory) error
+	ListPCs(ctx context.Context) ([]PC, error)
+	CreateRequest(ctx context.Context, in NewShareRequest) (ShareRequest, error)
+	ListRequests(ctx context.Context, pcID string) ([]ShareRequest, error)
+	PatchRequest(ctx context.Context, id string, p RequestPatch) (ShareRequest, error)
 }
 
 // Defaults for a Pool's timing.
@@ -207,4 +212,30 @@ func (p *Pool) Unshare(ctx context.Context, packID string) (Unshared, error) {
 // ListUnshared is Client.ListUnshared on the chosen server.
 func (p *Pool) ListUnshared(ctx context.Context) ([]Unshared, error) {
 	return call(ctx, p, true, func(c *Client) ([]Unshared, error) { return c.ListUnshared(ctx) })
+}
+
+// PutPC is Client.PutPC on the chosen server. Sending the same inventory twice is harmless, so it may retry.
+func (p *Pool) PutPC(ctx context.Context, pcID string, inv PCInventory) error {
+	_, err := call(ctx, p, true, func(c *Client) (struct{}, error) { return struct{}{}, c.PutPC(ctx, pcID, inv) })
+	return err
+}
+
+// ListPCs is Client.ListPCs on the chosen server.
+func (p *Pool) ListPCs(ctx context.Context) ([]PC, error) {
+	return call(ctx, p, true, func(c *Client) ([]PC, error) { return c.ListPCs(ctx) })
+}
+
+// CreateRequest is Client.CreateRequest on the chosen server. It returns the existing request for a duplicate, so it may retry.
+func (p *Pool) CreateRequest(ctx context.Context, in NewShareRequest) (ShareRequest, error) {
+	return call(ctx, p, true, func(c *Client) (ShareRequest, error) { return c.CreateRequest(ctx, in) })
+}
+
+// ListRequests is Client.ListRequests on the chosen server.
+func (p *Pool) ListRequests(ctx context.Context, pcID string) ([]ShareRequest, error) {
+	return call(ctx, p, true, func(c *Client) ([]ShareRequest, error) { return c.ListRequests(ctx, pcID) })
+}
+
+// PatchRequest is Client.PatchRequest on the chosen server. Setting the same status again is harmless, so it may retry.
+func (p *Pool) PatchRequest(ctx context.Context, id string, rp RequestPatch) (ShareRequest, error) {
+	return call(ctx, p, true, func(c *Client) (ShareRequest, error) { return c.PatchRequest(ctx, id, rp) })
 }
