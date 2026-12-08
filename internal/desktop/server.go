@@ -43,6 +43,7 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	}
 	h.mux.HandleFunc("GET /{$}", h.index)
 	h.mux.HandleFunc("GET /api/state", h.state)
+	h.mux.HandleFunc("GET /api/details", h.details)
 	h.mux.HandleFunc("POST /api/publish", h.guard(h.publish))
 	h.mux.HandleFunc("POST /api/unshare", h.guard(h.unshare))
 	h.mux.HandleFunc("POST /api/reveal", h.guard(h.reveal))
@@ -80,6 +81,23 @@ func (h *uiHandler) index(w http.ResponseWriter, r *http.Request) {
 
 func (h *uiHandler) state(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.svc.State(r.Context()))
+}
+
+// details describes one pack: ?instance=<launcher/name> for this PC, ?pc_id=&instance=
+// for another PC, or ?pack_id= for a shared pack.
+func (h *uiHandler) details(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	dq := DetailQuery{Instance: q.Get("instance"), PCID: q.Get("pc_id"), PackID: q.Get("pack_id")}
+	if dq.Instance == "" && dq.PackID == "" {
+		writeError(w, http.StatusBadRequest, "instance or pack_id is required")
+		return
+	}
+	d, err := h.svc.Details(r.Context(), dq)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 func (h *uiHandler) publish(w http.ResponseWriter, r *http.Request) {

@@ -4,18 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/ccblaisdell/modpack-sync/internal/client"
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
+	"github.com/ccblaisdell/modpack-sync/internal/manifest"
+	"github.com/ccblaisdell/modpack-sync/internal/modinfo"
 )
 
 // AppVersion is reported to the server with the PC's inventory. It matches the
 // Pack Share server add-on's release, since both ship from this repository.
-const AppVersion = "0.3.0"
+const AppVersion = "0.4.0"
 
 // onlineWithin is how recently a PC must have reported to count as on.
 const onlineWithin = 3 * time.Minute
@@ -30,6 +30,10 @@ const staleAfter = 5 * time.Minute
 // maxFailureMessage keeps a failure message short enough for a card.
 const maxFailureMessage = 300
 
+// maxModUploadsPerPass limits how many mod lists one inventory push sends, so a
+// first upload from a PC with many packs spreads over a few passes.
+const maxModUploadsPerPass = 20
+
 // PCView is another PC on the Pack Share page: its instances, and whether it is on.
 type PCView struct {
 	PCID       string           `json:"pc_id"`
@@ -43,17 +47,23 @@ type PCView struct {
 // RemoteInstance is one instance on another PC. Shared is true when its pack is
 // on the server now.
 type RemoteInstance struct {
-	Launcher         string    `json:"launcher"`
-	Name             string    `json:"name"`
-	Instance         string    `json:"instance"` // "<launcher>/<name>"
-	Minecraft        string    `json:"minecraft"`
-	Loader           string    `json:"loader"`
-	LoaderVersion    string    `json:"loader_version"`
-	Modified         time.Time `json:"modified"`
-	ModsCount        int       `json:"mods_count"`
-	PackID           string    `json:"pack_id,omitempty"`
-	Shared           bool      `json:"shared"`
-	PublishedVersion int       `json:"published_version,omitempty"`
+	Launcher         string     `json:"launcher"`
+	Name             string     `json:"name"`
+	Instance         string     `json:"instance"` // "<launcher>/<name>"
+	Minecraft        string     `json:"minecraft"`
+	Loader           string     `json:"loader"`
+	LoaderVersion    string     `json:"loader_version"`
+	Modified         time.Time  `json:"modified"`
+	ModsCount        int        `json:"mods_count"`
+	PackID           string     `json:"pack_id,omitempty"`
+	InstalledVersion int        `json:"installed_version,omitempty"`
+	Shared           bool       `json:"shared"`
+	PublishedVersion int        `json:"published_version,omitempty"`
+	LastPlayed       *time.Time `json:"last_played,omitempty"`
+	Created          *time.Time `json:"created,omitempty"`
+	Worlds           int        `json:"worlds"`
+	SizeBytes        int64      `json:"size_bytes"`
+	MemoryMB         int        `json:"memory_mb,omitempty"`
 }
 
 // pcViews turns the server's PC list into the other PCs, with shared flags taken
@@ -74,15 +84,21 @@ func (s *Service) pcViews(pcs []client.PC, latest map[string]client.PackSummary,
 		}
 		for _, in := range p.Instances {
 			ri := RemoteInstance{
-				Launcher:      in.Launcher,
-				Name:          in.Name,
-				Instance:      in.Launcher + "/" + in.Name,
-				Minecraft:     in.Minecraft,
-				Loader:        in.Loader,
-				LoaderVersion: in.LoaderVersion,
-				Modified:      in.Modified,
-				ModsCount:     in.ModsCount,
-				PackID:        in.PackID,
+				Launcher:         in.Launcher,
+				Name:             in.Name,
+				Instance:         in.Launcher + "/" + in.Name,
+				Minecraft:        in.Minecraft,
+				Loader:           in.Loader,
+				LoaderVersion:    in.LoaderVersion,
+				Modified:         in.Modified,
+				ModsCount:        in.ModsCount,
+				PackID:           in.PackID,
+				InstalledVersion: in.InstalledVersion,
+				LastPlayed:       in.LastPlayed,
+				Created:          in.Created,
+				Worlds:           in.Worlds,
+				SizeBytes:        in.SizeBytes,
+				MemoryMB:         in.MemoryMB,
 			}
 			if pk, ok := latest[in.PackID]; ok && in.PackID != "" {
 				ri.Shared = true
@@ -95,54 +111,85 @@ func (s *Service) pcViews(pcs []client.PC, latest map[string]client.PackSummary,
 	return out
 }
 
-// inventory describes this PC's instances, for the server's PC list.
-func (s *Service) inventory() client.PCInventory {
+// inventory describes this PC's instances for the server's PC list, and returns
+// each instance's mod list by instance key, for any upload that is needed.
+func (s *Service) inventory() (client.PCInventory, map[string][]modinfo.Mod) {
 	insts := s.localInstances(s.opts.Launchers(), nil)
+	scans := s.scanSnapshot()
 	out := make([]client.PCInstance, 0, len(insts))
+	lists := map[string][]modinfo.Mod{}
 	for _, v := range insts {
-		out = append(out, client.PCInstance{
-			Launcher:      v.Launcher,
-			Name:          v.Name,
-			Minecraft:     v.Minecraft,
-			Loader:        v.LoaderType,
-			LoaderVersion: v.LoaderVersion,
-			PackID:        v.PackID,
-			Modified:      v.Modified,
-			ModsCount:     countMods(v.dir),
-		})
-	}
-	return client.PCInventory{PCName: s.opts.Config.PCName, AppVersion: AppVersion, Instances: out}
-}
-
-// countMods counts the .jar files in an instance's mods folder. Disabled jars do not count.
-func countMods(instDir string) int {
-	if instDir == "" {
-		return 0
-	}
-	entries, err := os.ReadDir(filepath.Join(instDir, "mods"))
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".jar") {
-			n++
+		sc, scanned := scans[v.Instance]
+		pi := client.PCInstance{
+			Launcher:         v.Launcher,
+			Name:             v.Name,
+			Minecraft:        v.Minecraft,
+			Loader:           v.LoaderType,
+			LoaderVersion:    v.LoaderVersion,
+			PackID:           v.PackID,
+			InstalledVersion: v.InstalledVersion,
+			Modified:         v.Modified,
+			ModsCount:        v.ModsCount,
+			Worlds:           v.Worlds,
+			SizeBytes:        v.SizeBytes,
+			MemoryMB:         v.MemoryMB,
+			LastPlayed:       v.LastPlayed,
+			Created:          v.Created,
 		}
+		if scanned {
+			pi.ModsHash = sc.hash
+			lists[manifest.InstanceKey(v.Launcher, v.Name)] = sc.mods
+		}
+		out = append(out, pi)
 	}
-	return n
+	return client.PCInventory{PCName: s.opts.Config.PCName, AppVersion: AppVersion, Instances: out}, lists
 }
 
 // pushInventory sends this PC's instances to the server, so other PCs can see
-// them and ask for a publish. It does nothing on a PC without a publish token.
+// them and ask for a publish, then sends any mod lists the server lacks or holds
+// with a different hash. It does nothing on a PC without a publish token.
 func (s *Service) pushInventory(ctx context.Context) {
 	if s.opts.Config.PublishToken == "" || s.opts.Config.PCID == "" {
 		return
 	}
-	inv := s.inventory()
+	inv, lists := s.inventory()
 	pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := s.cli.PutPC(pctx, s.opts.Config.PCID, inv); err != nil {
+	rec, err := s.cli.PutPC(pctx, s.opts.Config.PCID, inv)
+	if err != nil {
 		s.opts.Logger.Warn("cannot send this PC's packs to the server", "err", err)
+		return
+	}
+	s.uploadMods(ctx, rec, lists)
+}
+
+// uploadMods sends the mod list of each instance whose hash differs from the one
+// the server holds (or whose list it lacks), at most maxModUploadsPerPass per call.
+func (s *Service) uploadMods(ctx context.Context, rec client.PC, lists map[string][]modinfo.Mod) {
+	uploads := 0
+	for _, in := range rec.Instances {
+		if ctx.Err() != nil {
+			return
+		}
+		if in.ModsHash == "" || in.ModsStoredHash == in.ModsHash {
+			continue
+		}
+		key := manifest.InstanceKey(in.Launcher, in.Name)
+		mods, ok := lists[key]
+		if !ok {
+			continue
+		}
+		if uploads == maxModUploadsPerPass {
+			s.opts.Logger.Debug("more mod lists to send on a later pass")
+			return
+		}
+		uploads++
+		uctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err := s.cli.PutPCMods(uctx, s.opts.Config.PCID, key, client.ModsBody{ModsHash: in.ModsHash, Mods: mods})
+		cancel()
+		if err != nil {
+			s.opts.Logger.Warn("cannot send a mod list", "instance", in.Launcher+"/"+in.Name, "err", err)
+		}
 	}
 }
 

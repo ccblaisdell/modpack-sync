@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ccblaisdell/modpack-sync/internal/client"
@@ -44,6 +45,10 @@ type rig struct {
 	// unsharedDown makes GET /api/unshared fail, as if the server were unreachable
 	// for that one request.
 	unsharedDown bool
+	// modsPuts counts the mod-list uploads the server has received.
+	modsPuts atomic.Int64
+	// dataDir is the Pack Share server's data folder, for tests that age its records.
+	dataDir string
 
 	pubCF   string // publisher CurseForge instances folder
 	pubMR   string // publisher Modrinth data folder
@@ -59,8 +64,9 @@ func quietLogger() *slog.Logger {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
 	packSrv, err := server.New(server.Config{
-		DataDir:      filepath.Join(root, "data"),
+		DataDir:      dataDir,
 		PublishToken: testToken,
 		Logger:       quietLogger(),
 	})
@@ -70,6 +76,7 @@ func newRig(t *testing.T) *rig {
 	r := &rig{
 		t:       t,
 		ctx:     context.Background(),
+		dataDir: dataDir,
 		pubCF:   filepath.Join(root, "pub-cf"),
 		pubMR:   filepath.Join(root, "pub-mr"),
 		subCF:   filepath.Join(root, "sub-cf"),
@@ -80,6 +87,9 @@ func newRig(t *testing.T) *rig {
 		if req.URL.Path == "/api/unshared" && r.unsharedDown {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
+		}
+		if req.Method == http.MethodPut && strings.Contains(req.URL.Path, "/mods/") {
+			r.modsPuts.Add(1)
 		}
 		packSrv.ServeHTTP(w, req)
 	}))

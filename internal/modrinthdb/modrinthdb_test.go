@@ -126,8 +126,9 @@ func TestReadDBAppliedAndFallback(t *testing.T) {
 		t.Fatalf("got %d instances, want %d: %v", len(got), len(want), got)
 	}
 	for name, w := range want {
-		if got[name] != w {
-			t.Errorf("%s = %+v, want %+v", name, got[name], w)
+		g := got[name]
+		if g.Minecraft != w.Minecraft || g.Loader != w.Loader || g.LoaderVersion != w.LoaderVersion {
+			t.Errorf("%s = %+v, want %+v", name, g, w)
 		}
 	}
 }

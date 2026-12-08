@@ -23,12 +23,17 @@ this server.
   publishing PCs. Do not share it.
 - `/share/packshare/pcs/<pc_id>.json`: the latest inventory of each PC (its
   name, app version and instances), with `last_seen`.
+- `/share/packshare/pcs/<pc_id>/mods/<instance_key>.json`: the mod list a PC last
+  sent for one instance, and `index.json` beside them with each list's hash. A
+  list is deleted when its instance leaves the PC's inventory.
 - `/share/packshare/requests/<id>.json`: publish requests. Kept 7 days.
 
 ## API
 
 - `GET /api/packs`: list packs and their latest version.
 - `GET /api/packs/{id}/versions/latest` and `/versions/{n}`: manifests.
+- `GET /api/packs/{id}/versions`: every version, newest first, without file
+  lists: `{version, published_at, published_by, note, files}`.
 - `GET|HEAD /api/blobs/{sha256}`: file download.
 - `POST /api/blobs/{sha256}` (token): upload a file.
 - `POST /api/packs/{id}/versions` (token): publish a manifest.
@@ -42,7 +47,16 @@ this server.
   `{pc_name, app_version, instances: [{launcher, name, minecraft, loader,
   loader_version, pack_id?, modified, mods_count}]}`. The server sets `last_seen`.
   The body is capped at 2 MiB and at 2000 instances. `pc_id` is 8 characters from
-  `a-z` and `0-9`.
+  `a-z` and `0-9`. Version 0.4.0 adds per-instance `installed_version`,
+  `mods_hash`, `last_played`, `created`, `worlds`, `size_bytes` and `memory_mb`.
+  The answer is the stored record, which also carries `mods_stored_hash`: the hash
+  of the mod list the server holds for that instance, or empty.
+- `PUT /api/pcs/{pc_id}/mods/{instance_key}` (token): store one instance's mod
+  list, `{mods_hash, mods: [{name, version?, file, kind, disabled?}]}`. The
+  `instance_key` is the first 16 hex digits of `sha256("<launcher>/<name>")`. The
+  body is capped at 1 MiB, and the instance must be in the PC's latest inventory.
+  A PC sends a list only when its hash changes, at most 20 per pass.
+- `GET /api/pcs/{pc_id}/mods/{instance_key}`: the stored list. 404 if none.
 - `GET /api/pcs`: every PC that has reported, by name, as
   `{pc_id, pc_name, last_seen, app_version, instances}`.
 - `POST /api/requests` (token): ask a PC to publish one of its instances,

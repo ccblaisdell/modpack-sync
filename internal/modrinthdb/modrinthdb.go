@@ -31,6 +31,9 @@ type Info struct {
 	Minecraft     string
 	Loader        string
 	LoaderVersion string
+	// Created and LastPlayed come from the instances table. Zero means unknown.
+	Created    time.Time
+	LastPlayed time.Time
 }
 
 // ReadDB copies app.db in dataDir, reads it, and returns the info of every
@@ -92,15 +95,30 @@ type contentSet struct {
 // queryInstances maps each instance to the content set it runs: the applied one
 // when it has a game version, else the most recently created content set that does.
 func queryInstances(db *sql.DB) (map[string]Info, error) {
-	type inst struct{ id, name, applied string }
+	type inst struct {
+		id, name, applied string
+		created, played   int64 // unix seconds; played is 0 when never
+	}
 	var insts []inst
-	rows, err := db.Query(`SELECT id, path, COALESCE(applied_content_set_id, '') FROM instances`)
+	// Older app versions may lack the timestamp columns. Without them the
+	// versions still matter more, so the query falls back rather than failing.
+	withTimes := true
+	rows, err := db.Query(`SELECT id, path, COALESCE(applied_content_set_id, ''), created, COALESCE(last_played, 0) FROM instances`)
+	if err != nil {
+		withTimes = false
+		rows, err = db.Query(`SELECT id, path, COALESCE(applied_content_set_id, '') FROM instances`)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("reading instances: %w", err)
 	}
 	for rows.Next() {
 		var i inst
-		if err := rows.Scan(&i.id, &i.name, &i.applied); err != nil {
+		if withTimes {
+			err = rows.Scan(&i.id, &i.name, &i.applied, &i.created, &i.played)
+		} else {
+			err = rows.Scan(&i.id, &i.name, &i.applied)
+		}
+		if err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -160,9 +178,19 @@ func queryInstances(db *sql.DB) (map[string]Info, error) {
 			Minecraft:     chosen.gameVersion,
 			Loader:        strings.ToLower(chosen.loader),
 			LoaderVersion: chosen.loaderVersion,
+			Created:       unixTime(i.created),
+			LastPlayed:    unixTime(i.played),
 		}
 	}
 	return out, nil
+}
+
+// unixTime converts the app's unix-seconds column. Zero means unknown.
+func unixTime(sec int64) time.Time {
+	if sec <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0)
 }
 
 func copyFile(src, dst string) error {

@@ -16,6 +16,7 @@ import (
 	"github.com/ccblaisdell/modpack-sync/internal/client"
 	"github.com/ccblaisdell/modpack-sync/internal/config"
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
+	"github.com/ccblaisdell/modpack-sync/internal/modinfo"
 	"github.com/ccblaisdell/modpack-sync/internal/notify"
 	"github.com/ccblaisdell/modpack-sync/internal/pack"
 )
@@ -54,6 +55,11 @@ type Service struct {
 	mu       sync.Mutex
 	results  []pack.SyncResult
 	notified map[string]bool // "pack|version|instance" waiting notices already shown
+
+	// scans is the latest local scan (mod lists and instance facts), keyed by
+	// "<launcher>/<name>". The sync pass replaces it.
+	scanMu sync.Mutex
+	scans  map[string]scanned
 
 	// publishMu runs one publish at a time: the UI's Publish and a publish
 	// requested from another PC both take it.
@@ -162,6 +168,7 @@ func (s *Service) pass(ctx context.Context) {
 	} else if n > 0 {
 		s.opts.Logger.Info("poked Modrinth instances", "count", n)
 	}
+	s.scanLocal(s.opts.Launchers())
 	if ctx.Err() == nil {
 		s.pushInventory(ctx)
 	}
@@ -287,7 +294,13 @@ type LocalView struct {
 	PreviousPackID   string     `json:"previous_pack_id,omitempty"` // set once the pack was unshared
 	UnsharedAt       *time.Time `json:"unshared_at,omitempty"`
 
-	dir string // the instance folder, for the inventory's mod count
+	// From the last sync pass's scan, so they can be a pass behind.
+	ModsCount  int        `json:"mods_count"`
+	Created    *time.Time `json:"created,omitempty"`
+	LastPlayed *time.Time `json:"last_played,omitempty"`
+	Worlds     int        `json:"worlds"`
+	SizeBytes  int64      `json:"size_bytes"`
+	MemoryMB   int        `json:"memory_mb,omitempty"`
 }
 
 // State reads the server's pack list and this PC's instances.
@@ -378,6 +391,7 @@ func isDir(path string) bool {
 // localInstances lists every instance of both launchers, with its pack marker if any.
 func (s *Service) localInstances(launchers []launcher.Launcher, latest map[string]client.PackSummary) []LocalView {
 	out := []LocalView{}
+	scans := s.scanSnapshot()
 	for _, l := range launchers {
 		insts, err := l.Instances()
 		if err != nil {
@@ -385,9 +399,17 @@ func (s *Service) localInstances(launchers []launcher.Launcher, latest map[strin
 			continue
 		}
 		for _, inst := range insts {
-			v := LocalView{Launcher: inst.Launcher, Name: inst.Name, Instance: inst.Launcher + "/" + inst.Name, dir: inst.Dir}
+			v := LocalView{Launcher: inst.Launcher, Name: inst.Name, Instance: inst.Launcher + "/" + inst.Name}
 			if fi, err := os.Stat(inst.Dir); err == nil {
 				v.Modified = fi.ModTime()
+			}
+			if sc, ok := scans[v.Instance]; ok {
+				v.ModsCount = modinfo.Count(sc.mods)
+				v.Worlds = sc.facts.Worlds
+				v.SizeBytes = sc.facts.SizeBytes
+				v.MemoryMB = sc.facts.MemoryMB
+				v.Created = timePtr(sc.facts.Created)
+				v.LastPlayed = timePtr(sc.facts.LastPlayed)
 			}
 			if st, ok, err := pack.ReadState(inst.Dir); err == nil && ok {
 				if st.PackID != "" {

@@ -26,6 +26,7 @@
   --idle: #5d6679;
   --idle-bg: #eceef2;
   --field: #ffffff;
+  --scrim: rgba(10, 12, 18, .35);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -49,6 +50,7 @@
     --idle: #9aa3b5;
     --idle-bg: #2a303b;
     --field: #161a22;
+    --scrim: rgba(0, 0, 0, .55);
   }
 }
 :root[data-theme="dark"] {
@@ -72,6 +74,7 @@
   --idle: #9aa3b5;
   --idle-bg: #2a303b;
   --field: #161a22;
+  --scrim: rgba(0, 0, 0, .55);
 }
 * { box-sizing: border-box; }
 body {
@@ -84,46 +87,35 @@ main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 h1 { font-size: 28px; margin: 0; }
 h2 { font-size: 20px; margin: 32px 0 6px; }
-h3.group-head { font-size: 17px; margin: 20px 0 2px; display: flex; align-items: center; gap: 8px; }
+h3.group-head { font-size: 17px; margin: 20px 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lead { color: var(--muted); margin: 4px 0 14px; }
-.card {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 16px;
-  margin: 12px 0;
-}
-.row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.name { font-size: 19px; font-weight: 650; margin: 0; }
-.meta { color: var(--muted); font-size: 14px; }
-.note { margin: 8px 0 0; }
+.meta { color: var(--muted); font-size: 13px; line-height: 1.3; }
 .badge {
   display: inline-block;
   border-radius: 999px;
-  padding: 3px 11px;
-  font-size: 14px;
+  padding: 2px 9px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  flex: none;
 }
 .s-up-to-date { color: var(--good); background: var(--good-bg); }
-.s-updating { color: var(--busy); background: var(--busy-bg); }
+.s-updating, .s-busy { color: var(--busy); background: var(--busy-bg); }
 .s-waiting-for-game { color: var(--wait); background: var(--wait-bg); }
 .s-needs-modrinth-import { color: var(--todo); background: var(--todo-bg); }
 .s-not-installed { color: var(--idle); background: var(--idle-bg); }
-.s-error { color: var(--bad); background: var(--bad-bg); }
+.s-error, .s-failed { color: var(--bad); background: var(--bad-bg); }
 .count {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted);
   background: var(--idle-bg);
   border-radius: 999px;
-  padding: 1px 10px;
+  padding: 1px 9px;
 }
-.steps { margin: 12px 0 0; padding-left: 20px; }
-.steps li { margin: 4px 0; }
-.hint { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
-.grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
+.hint { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+.grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .toolbar { display: grid; gap: 8px; margin: 10px 0 4px; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 label { font-size: 14px; color: var(--muted); display: block; }
@@ -133,20 +125,21 @@ input, select, textarea {
   background: var(--field);
   border: 1px solid var(--line);
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   width: 100%;
 }
-input:focus, select:focus { outline: 3px solid var(--accent); outline-offset: 1px; }
+input:focus, select:focus, textarea:focus { outline: 3px solid var(--accent); outline-offset: 1px; }
 button {
   font: inherit;
   font-weight: 600;
   border: 0;
   border-radius: 10px;
-  padding: 10px 16px;
+  padding: 9px 14px;
   cursor: pointer;
   background: var(--accent);
   color: var(--accent-ink);
 }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 button.quiet { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
 button:disabled { opacity: 0.5; cursor: default; }
@@ -158,32 +151,106 @@ button:disabled { opacity: 0.5; cursor: default; }
   background: var(--bad-bg);
   color: var(--bad);
 }
-.confirm {
-  border: 1px solid var(--wait);
-  background: var(--wait-bg);
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-top: 12px;
-}
-.confirm p { margin: 0; }
 .toast {
   position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
   background: var(--ink); color: var(--bg);
   padding: 10px 16px; border-radius: 10px; max-width: calc(100% - 32px);
-  box-shadow: 0 6px 20px rgba(0,0,0,.2);
+  box-shadow: 0 6px 20px rgba(0,0,0,.2); z-index: 30;
 }
 .hidden { display: none !important; }
-.local-extra { margin-top: 8px; }
-.local-extra summary { color: var(--muted); cursor: pointer; }
-h3.group-head { flex-wrap: wrap; }
-.group-head .meta { font-size: 14px; font-weight: 400; }
-.pc-group { margin-top: 18px; }
-.sub-head { font-size: 15px; margin: 14px 0 0; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Compact pack rows. */
+.list {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  overflow: hidden;
+  margin-top: 8px;
+}
+.pitem + .pitem { border-top: 1px solid var(--line); }
+.prow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px 4px 12px; }
+.pmain { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+button.pname {
+  background: none;
+  color: var(--ink);
+  padding: 0;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: left;
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.pname:hover { text-decoration: underline; }
+button.act { padding: 6px 12px; font-size: 14px; flex: none; }
+.pmeta { overflow-wrap: anywhere; }
+.ppanel { padding: 10px 12px 12px; border-top: 1px dashed var(--line); background: var(--bg); }
+.ppanel .note-label { margin: 0; }
+.ppanel.confirm { background: var(--wait-bg); border-top: 1px solid var(--wait); }
+.ppanel.confirm p { margin: 0; color: var(--ink); font-size: 14px; }
+.extra { margin-top: 8px; }
+.grid.two { grid-template-columns: 1fr; }
+@media (min-width: 640px) { .grid.two { grid-template-columns: 1fr 1fr; } }
 .dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--good); }
 .dot.off { background: transparent; border: 2px solid var(--muted); width: 8px; height: 8px; }
+.tag {
+  font-size: 12px; font-weight: 600; color: var(--idle);
+  background: var(--idle-bg); border-radius: 6px; padding: 0 6px; margin-left: 6px;
+}
 .bad-text { color: var(--bad); }
-@media (min-width: 640px) {
-  .grid.two { grid-template-columns: 1fr 1fr; }
+
+/* Other PCs: one collapsible group per PC. */
+.pc-group { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+button.pc-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  width: 100%; background: none; color: var(--ink); text-align: left;
+  padding: 10px 12px; border-radius: 0; min-height: 44px;
+}
+button.pc-head:hover { background: var(--idle-bg); }
+.pc-name { font-size: 16px; font-weight: 650; }
+.chev { color: var(--muted); width: 12px; display: inline-block; transition: transform .12s; }
+.pc-head[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.pc-body { padding: 0 12px 12px; border-top: 1px solid var(--line); }
+.sub-head { font-size: 14px; margin: 12px 0 0; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+
+/* Details: a right-side drawer, or a full-screen sheet on narrow screens. */
+.scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 20; }
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0;
+  width: min(560px, 100%);
+  background: var(--card); color: var(--ink);
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 24px rgba(0,0,0,.2);
+  overflow-y: auto;
+  padding: 16px 18px 40px;
+  z-index: 21;
+}
+.drawer:focus { outline: none; }
+.dhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.dhead h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.dhead h2:focus { outline: none; }
+.dclose { background: transparent; color: var(--ink); border: 1px solid var(--line); padding: 4px 10px; font-size: 16px; line-height: 1; flex: none; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 12px 0 0; font-size: 14px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.dsec { margin-top: 18px; }
+.dsec > summary, .dsec h3 { font-size: 16px; font-weight: 650; margin: 0; cursor: pointer; }
+.dsec h3 { cursor: default; }
+.dlist { list-style: none; margin: 8px 0 0; padding: 0; }
+.dlist li { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.dlist li:last-child { border-bottom: 0; }
+.dlist .sub { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.mod-search { margin-top: 8px; }
+.note-box { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--wait-bg); color: var(--ink); font-size: 14px; }
+.note-box.bad { background: var(--bad-bg); color: var(--bad); }
+.loading { color: var(--muted); padding: 24px 0; }
+
+@media (max-width: 639px) {
+  .drawer { left: 0; width: 100%; border-left: 0; padding: 14px 16px 40px; }
+  .pname-wrap { min-width: 0; }
 }
 </style>
 </head>
@@ -223,7 +290,7 @@ h3.group-head { flex-wrap: wrap; }
       </label>
     </div>
   </div>
-  <div id="packs"></div>
+  <div class="list" id="packs"></div>
   <p class="empty hidden" id="packs-empty"></p>
 
   <h2>Your packs on this PC</h2>
@@ -233,6 +300,7 @@ h3.group-head { flex-wrap: wrap; }
     <div class="filters">
       <label>Sort
         <select id="local-sort">
+          <option value="played">Last played</option>
           <option value="name">Name (A–Z)</option>
           <option value="modified">Recently modified</option>
         </select>
@@ -256,19 +324,38 @@ h3.group-head { flex-wrap: wrap; }
   <section class="group" id="group-curseforge">
     <h3 class="group-head">CurseForge <span class="count" data-count>0</span></h3>
     <p class="empty hidden" data-empty></p>
-    <div data-rows></div>
+    <div class="list" data-rows></div>
   </section>
   <section class="group" id="group-modrinth">
     <h3 class="group-head">Modrinth <span class="count" data-count>0</span></h3>
     <p class="empty hidden" data-empty></p>
-    <div data-rows></div>
+    <div class="list" data-rows></div>
   </section>
 
   <h2>Packs on other PCs</h2>
-  <p class="lead">Packs on your other PCs. Share one to publish it for everyone; the PC that has it does the publishing. The search and launcher filter above apply here too.</p>
+  <p class="lead">Each PC is collapsed until you open it. Share one to publish it for everyone; the PC that has it does the publishing. The search and launcher filter above apply here too.</p>
+  <div class="toolbar">
+    <div class="filters">
+      <label>Sort
+        <select id="remote-sort">
+          <option value="played">Last played</option>
+          <option value="name">Name (A–Z)</option>
+        </select>
+      </label>
+    </div>
+  </div>
   <p class="empty hidden" id="remote-empty"></p>
   <div id="remote-pcs"></div>
 </main>
+
+<div id="scrim" class="scrim hidden"></div>
+<aside id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="d-title" tabindex="-1">
+  <div class="dhead">
+    <h2 id="d-title" tabindex="-1">Pack details</h2>
+    <button type="button" class="dclose" id="d-close" aria-label="Close details">✕</button>
+  </div>
+  <div id="d-body"></div>
+</aside>
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script>
@@ -278,8 +365,8 @@ h3.group-head { flex-wrap: wrap; }
   var STATUS_TEXT = {
     "up-to-date": "Up to date",
     "updating": "Updating…",
-    "waiting-for-game": "Waiting for Minecraft to close",
-    "needs-modrinth-import": "Needs one step in Modrinth",
+    "waiting-for-game": "Waiting…",
+    "needs-modrinth-import": "Needs import",
     "not-installed": "Not on this PC",
     "error": "Problem"
   };
@@ -291,15 +378,19 @@ h3.group-head { flex-wrap: wrap; }
   var LABEL = { curseforge: "CurseForge", modrinth: "Modrinth" };
   var APP_NAME = { curseforge: "CurseForge App", modrinth: "Modrinth App" };
   var PREF_KEYS = {
-    local: { key: "packshare.localView", fields: [["sort", "local-sort", "name"], ["launcher", "local-launcher", "all"], ["shared", "local-shared", "all"]] },
-    shared: { key: "packshare.sharedView", fields: [["sort", "shared-sort", "name"], ["launcher", "shared-launcher", "all"], ["status", "shared-status", "all"]] }
+    local: { key: "packshare.localView", fields: [["sort", "local-sort", "played"], ["launcher", "local-launcher", "all"], ["shared", "local-shared", "all"]] },
+    shared: { key: "packshare.sharedView", fields: [["sort", "shared-sort", "name"], ["launcher", "shared-launcher", "all"], ["status", "shared-status", "all"]] },
+    remote: { key: "packshare.remoteView", fields: [["sort", "remote-sort", "played"]] }
   };
+  var OPEN_KEY = "packshare.openPCs";
 
   var sharedRows = new Map();
   var groupRows = { curseforge: new Map(), modrinth: new Map() };
-  var remoteRows = new Map(); // pc_id -> one PC's section, with its per-launcher rows
+  var remoteRows = new Map(); // pc_id -> one PC's group, with its per-launcher lists
   var lastState = null;
   var canPublish = false;
+
+  // ---- Small helpers
 
   function el(tag, props, children) {
     var node = document.createElement(tag);
@@ -346,6 +437,44 @@ h3.group-head { flex-wrap: wrap; }
     return isNaN(t) ? 0 : t;
   }
 
+  function nameCmp(a, b) {
+    a = String(a || "").toLowerCase();
+    b = String(b || "").toLowerCase();
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  // ago turns a time into "3 days ago", "2 hours ago" and so on.
+  function ago(s) {
+    var t = time(s);
+    if (!t) return "";
+    var m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return "just now";
+    if (m < 60) return m + " min ago";
+    var h = Math.round(m / 60);
+    if (h < 48) return h + (h === 1 ? " hour ago" : " hours ago");
+    var d = Math.round(h / 24);
+    return d + (d === 1 ? " day ago" : " days ago");
+  }
+
+  function playedText(s) {
+    return time(s) ? "Last played " + ago(s) : "Never played";
+  }
+
+  function mods(n) {
+    return n + (n === 1 ? " mod" : " mods");
+  }
+
+  function bytes(n) {
+    if (!n) return "0 MB";
+    if (n < 1024 * 1024 * 1024) return Math.max(1, Math.round(n / (1024 * 1024))) + " MB";
+    return (n / (1024 * 1024 * 1024)).toFixed(1) + " GB";
+  }
+
+  function dateText(s) {
+    var t = time(s);
+    return t ? new Date(t).toLocaleDateString() : "";
+  }
+
   // ---- Stored view settings (sort and filters). Storage can be blocked, so every access is guarded.
 
   function readView(section) {
@@ -373,6 +502,24 @@ h3.group-head { flex-wrap: wrap; }
       window.localStorage.setItem(cfg.key, JSON.stringify(out));
     } catch (e) {
       // Storage is blocked: the choice lasts until the page closes.
+    }
+  }
+
+  // Which PCs the user opened. Stored as a list of PC IDs.
+  var openPCs = {};
+  function readOpenPCs() {
+    try {
+      var list = JSON.parse(window.localStorage.getItem(OPEN_KEY) || "[]");
+      if (Array.isArray(list)) list.forEach(function (id) { openPCs[id] = true; });
+    } catch (e) {
+      openPCs = {};
+    }
+  }
+  function writeOpenPCs() {
+    try {
+      window.localStorage.setItem(OPEN_KEY, JSON.stringify(Object.keys(openPCs).filter(function (id) { return openPCs[id]; })));
+    } catch (e) {
+      // Blocked storage: the groups fold again on reload.
     }
   }
 
@@ -423,106 +570,127 @@ h3.group-head { flex-wrap: wrap; }
     });
   }
 
-  // ---- Unshare: a button that opens an in-page confirm step (no browser dialogs).
+  // sortEntries sorts by the chosen order. pick returns the instance record of an entry.
+  function sortEntries(entries, sort, pick) {
+    entries.sort(function (a, b) {
+      var x = pick(a.data);
+      var y = pick(b.data);
+      if (sort === "played") {
+        var p = time(y.last_played) - time(x.last_played);
+        if (p) return p;
+      }
+      if (sort === "modified") {
+        var d = time(y.modified) - time(x.modified);
+        if (d) return d;
+      }
+      return nameCmp(x.name, y.name);
+    });
+  }
 
-  function buildUnshare() {
-    var btn = el("button", { type: "button", class: "quiet", text: "Unshare" });
+  // ---- A pack row: name (opens details), meta, status badge, one action, and an inline panel.
+  // The note and unshare panels stay in the row, so a poll never closes them.
+
+  function buildRow() {
+    var nameBtn = el("button", { type: "button", class: "pname" });
+    var meta = el("div", { class: "meta pmeta" });
+    var badge = el("span", { class: "badge" });
+    var act = el("button", { type: "button", class: "secondary act" });
+    var line = el("div", { class: "prow" }, [el("div", { class: "pmain" }, [nameBtn, meta]), badge, act]);
+
+    // Note panel: a note, and for a Modrinth pack with no known version, the version fields.
+    var noteInput = el("input", { type: "text", maxlength: "300", placeholder: "What changed? (for example: added Create)", "aria-label": "Note" });
+    var mcInput = el("input", { type: "text", placeholder: "1.21.1", "aria-label": "Minecraft version" });
+    var loaderSel = el("select", { "aria-label": "Loader" }, LOADERS.map(function (l) { return el("option", { value: l, text: l }); }));
+    var loaderVer = el("input", { type: "text", placeholder: "0.16.9", "aria-label": "Loader version" });
+    var extra = el("div", { class: "grid two extra hidden" }, [
+      el("label", null, [el("span", { text: "Minecraft version" }), mcInput]),
+      el("label", null, [el("span", { text: "Loader" }), loaderSel]),
+      el("label", null, [el("span", { text: "Loader version" }), loaderVer])
+    ]);
+    var confirmBtn = el("button", { type: "button", text: "Confirm" });
+    var cancelBtn = el("button", { type: "button", class: "secondary", text: "Cancel" });
+    var stopLink = el("button", { type: "button", class: "quiet hidden", text: "Stop sharing…" });
+    var notePanel = el("div", { class: "ppanel hidden" }, [
+      el("label", { class: "note-label" }, [el("span", { text: "Note" }), noteInput]),
+      extra,
+      el("div", { class: "actions" }, [confirmBtn, cancelBtn, stopLink])
+    ]);
+
+    // Unshare panel: the in-page confirmation (no browser dialogs).
     var question = el("p", {});
     var yes = el("button", { type: "button", class: "quiet", text: "Yes, stop sharing" });
     var no = el("button", { type: "button", class: "secondary", text: "Cancel" });
-    var box = el("div", { class: "confirm hidden" }, [question, el("div", { class: "actions" }, [yes, no])]);
-    var ctl = { btn: btn, question: question, box: box, target: null };
+    var unsharePanel = el("div", { class: "ppanel confirm hidden" }, [question, el("div", { class: "actions" }, [yes, no])]);
 
-    btn.addEventListener("click", function () {
-      box.classList.remove("hidden");
-      btn.classList.add("hidden");
+    var card = el("div", { class: "pitem" }, [line, notePanel, unsharePanel]);
+    var row = {
+      card: card, nameBtn: nameBtn, meta: meta, badge: badge, act: act,
+      notePanel: notePanel, unsharePanel: unsharePanel, noteInput: noteInput, mcInput: mcInput,
+      loaderSel: loaderSel, loaderVer: loaderVer, extra: extra, confirmBtn: confirmBtn,
+      stopLink: stopLink, question: question, open: null, actKind: "", detailQuery: "",
+      onConfirm: null, onUnshare: null, sending: false
+    };
+
+    nameBtn.addEventListener("click", function () { openDetails(row.detailQuery); });
+    act.addEventListener("click", function () {
+      if (row.actKind === "show") {
+        api("/api/reveal", { path: row.importPath }).catch(function (e) { toast(e.message); });
+      } else if (row.actKind === "unshare") {
+        setOpen(row, row.open === "unshare" ? null : "unshare");
+      } else if (row.actKind === "publish" || row.actKind === "share") {
+        setOpen(row, row.open === "note" ? null : "note");
+      }
     });
-    no.addEventListener("click", function () {
-      box.classList.add("hidden");
-      btn.classList.remove("hidden");
-    });
-    yes.addEventListener("click", function () {
-      var t = ctl.target;
-      if (!t) return;
-      yes.disabled = true;
-      yes.textContent = "Stopping…";
-      api("/api/unshare", { pack_id: t.packId }).then(function () {
-        toast("Stopped sharing " + t.name + ". Your copy stays on this PC.");
-        setTimeout(refresh, 1500);
-      }).catch(function (e) {
-        toast(e.message);
-      }).finally(function () {
-        yes.disabled = false;
-        yes.textContent = "Yes, stop sharing";
-        box.classList.add("hidden");
-        btn.classList.remove("hidden");
-      });
-    });
-    return ctl;
+    cancelBtn.addEventListener("click", function () { setOpen(row, null); });
+    no.addEventListener("click", function () { setOpen(row, null); });
+    stopLink.addEventListener("click", function () { setOpen(row, "unshare"); });
+    confirmBtn.addEventListener("click", function () { if (row.onConfirm) row.onConfirm(row); });
+    yes.addEventListener("click", function () { if (row.onUnshare) row.onUnshare(row); });
+    return row;
   }
 
-  // updateUnshare shows the control only when this PC can publish and the pack is shared.
-  function updateUnshare(ctl, packId, name, show) {
-    ctl.target = show ? { packId: packId, name: name } : null;
-    ctl.question.textContent = "Stop sharing " + name + "? Other PCs keep their copy but stop getting updates.";
-    if (!show) ctl.box.classList.add("hidden");
-    ctl.btn.classList.toggle("hidden", !show || !ctl.box.classList.contains("hidden"));
+  function setOpen(row, mode) {
+    row.open = mode;
+    row.notePanel.classList.toggle("hidden", mode !== "note");
+    row.unsharePanel.classList.toggle("hidden", mode !== "unshare");
+    row.act.setAttribute("aria-expanded", mode ? "true" : "false");
+  }
+
+  // setAction shows the row's one action button, or hides it when kind is "".
+  function setAction(row, kind, label) {
+    row.actKind = kind;
+    row.act.textContent = label;
+    row.act.classList.toggle("hidden", !kind);
+    row.act.disabled = row.sending;
+    if (!kind && row.open === "note") setOpen(row, null);
   }
 
   // ---- Shared packs
 
-  function buildSharedRow(p) {
-    var title = el("p", { class: "name" });
-    var badge = el("span", { class: "badge" });
-    var meta = el("p", { class: "meta" });
-    var note = el("p", { class: "note" });
-    var message = el("p", { class: "hint" });
-    var waiting = el("p", { class: "hint", text: "This update will install when you close Minecraft." });
-    var importBox = el("div", { class: "hidden" }, [
-      el("p", { class: "hint", text: "To add this pack to the Modrinth App, do these steps once:" }),
-      el("ol", { class: "steps" }, [
-        el("li", { text: "Open the Modrinth App." }),
-        el("li", { text: "Click + (Add instance)." }),
-        el("li", { text: "Click Import, then From file." }),
-        el("li", { text: "Choose the file from the Show file button below." })
-      ]),
-      el("p", { class: "hint", text: "Modrinth will say the pack is untrusted. That is expected, because it comes from your own home server." }),
-      el("div", { class: "actions" }, [])
-    ]);
-    var row = { card: null, title: title, badge: badge, meta: meta, note: note, message: message, waiting: waiting,
-      importBox: importBox, importPath: "", showBtn: null, unshare: buildUnshare() };
-    row.showBtn = el("button", { type: "button", class: "secondary", text: "Show file" });
-    importBox.lastChild.appendChild(row.showBtn);
-    row.showBtn.addEventListener("click", function () {
-      api("/api/reveal", { path: row.importPath }).catch(function (e) { toast(e.message); });
-    });
-    row.card = el("div", { class: "card" }, [
-      el("div", { class: "row-head" }, [title, badge]),
-      meta, note, message, waiting, importBox,
-      el("div", { class: "actions" }, [row.unshare.btn]),
-      row.unshare.box
-    ]);
-    return row;
-  }
+  function buildSharedRow(p) { return buildRow(p); }
 
   function updateSharedRow(row, p) {
-    row.title.textContent = p.name + " · v" + p.version;
+    row.detailQuery = "?pack_id=" + encodeURIComponent(p.pack_id);
+    row.nameBtn.textContent = p.name;
+    var parts = ["Shared by " + (p.published_by || "someone"), launcherName(p.launcher)];
+    if (p.minecraft) parts.push("Minecraft " + p.minecraft);
+    parts.push("v" + p.version);
+    if (p.status === "error" && p.message) parts.push(p.message);
+    row.meta.textContent = parts.join(" · ");
+    row.nameBtn.title = p.note ? "What changed: " + p.note : "";
     row.badge.className = "badge s-" + p.status;
     row.badge.textContent = STATUS_TEXT[p.status] || p.status;
-    var meta = "Shared by " + (p.published_by || "someone") + " · " + launcherName(p.launcher);
-    if (p.minecraft) meta += " · Minecraft " + p.minecraft;
-    row.meta.textContent = meta;
-    row.note.textContent = p.note ? "What changed: " + p.note : "";
-    row.note.classList.toggle("hidden", !p.note);
-    var showMessage = !!p.message && p.status === "error";
-    row.message.textContent = showMessage ? p.message : "";
-    row.message.classList.toggle("hidden", !showMessage);
-    row.waiting.classList.toggle("hidden", p.status !== "waiting-for-game");
-    var needsImport = p.status === "needs-modrinth-import";
-    row.importBox.classList.toggle("hidden", !needsImport);
+
     row.importPath = p.import_path || "";
-    row.showBtn.classList.toggle("hidden", !row.importPath);
-    updateUnshare(row.unshare, p.pack_id, p.name, canPublish);
+    if (p.status === "needs-modrinth-import" && row.importPath) {
+      setAction(row, "show", "Show file");
+    } else if (canPublish) {
+      setAction(row, "unshare", "Unshare");
+    } else {
+      setAction(row, "", "");
+    }
+    row.question.textContent = "Stop sharing " + p.name + "? Other PCs keep their copy but stop getting updates.";
+    row.onUnshare = function (r) { unshare(r, p.pack_id, p.name); };
   }
 
   function renderShared(state) {
@@ -545,7 +713,7 @@ h3.group-head { flex-wrap: wrap; }
         var d = time(b.data.published_at) - time(a.data.published_at);
         if (d) return d;
       }
-      return a.data.name.toLowerCase() < b.data.name.toLowerCase() ? -1 : a.data.name.toLowerCase() > b.data.name.toLowerCase() ? 1 : 0;
+      return nameCmp(a.data.name, b.data.name);
     });
     reconcile(document.getElementById("packs"), sharedRows, entries, buildSharedRow, updateSharedRow);
 
@@ -560,75 +728,89 @@ h3.group-head { flex-wrap: wrap; }
 
   // ---- Your packs on this PC, grouped by launcher
 
-  function buildLocalRow(inst) {
-    var noteInput = el("input", { type: "text", maxlength: "300", placeholder: "What changed? (for example: added Create)" });
-    var noteLabel = el("label", null, [el("span", { text: "Note" }), noteInput]);
-    var mcInput = el("input", { type: "text", placeholder: "1.21.1" });
-    var loaderSelect = el("select", null, LOADERS.map(function (l) { return el("option", { value: l, text: l }); }));
-    var loaderVersion = el("input", { type: "text", placeholder: "0.16.9" });
-    var extra = el("div", { class: "grid two local-extra hidden" }, [
-      el("label", null, [el("span", { text: "Minecraft version" }), mcInput]),
-      el("label", null, [el("span", { text: "Loader" }), loaderSelect]),
-      el("label", null, [el("span", { text: "Loader version" }), loaderVersion])
-    ]);
-    var publishBtn = el("button", { type: "button", text: "Publish" });
-    var unshare = buildUnshare();
-    var sub = el("p", { class: "meta" });
-    var titleLine = el("p", { class: "name" });
-    var tag = el("span", { class: "badge s-not-installed hidden", text: "No longer shared" });
-    var head = el("div", { class: "row-head" }, [titleLine, tag]);
-    var grid = el("div", { class: "grid" }, [noteLabel]);
-    var card = el("div", { class: "card" }, [
-      head, sub, grid, extra,
-      el("div", { class: "actions" }, [publishBtn, unshare.btn]),
-      unshare.box
-    ]);
-
-    var row = { card: card, titleLine: titleLine, sub: sub, tag: tag, extra: extra, mcInput: mcInput,
-      loaderSelect: loaderSelect, loaderVersion: loaderVersion, noteInput: noteInput, publishBtn: publishBtn,
-      unshare: unshare, instance: inst.instance };
-
-    publishBtn.addEventListener("click", function () {
-      var body = { instance: row.instance, note: noteInput.value.trim() };
-      if (!row.extra.classList.contains("hidden")) {
-        body.minecraft = mcInput.value.trim();
-        body.loader = loaderSelect.value;
-        body.loader_version = loaderVersion.value.trim();
-        if (!body.minecraft) { toast("Type the Minecraft version first, for example 1.21.1."); return; }
-      }
-      publishBtn.disabled = true;
-      publishBtn.textContent = "Publishing…";
-      api("/api/publish", body).then(function (res) {
-        noteInput.value = "";
-        toast("Published " + res.name + " as version " + res.version + ".");
-        refresh();
-      }).catch(function (e) {
-        toast(e.message);
-      }).finally(function () {
-        publishBtn.disabled = false;
-        publishBtn.textContent = "Publish";
-      });
-    });
+  function buildLocalRow() {
+    var row = buildRow();
+    row.onConfirm = function (r) { publish(r); };
     return row;
   }
 
-  function updateLocalRow(row, inst) {
-    row.titleLine.textContent = inst.name;
-    var parts = [launcherName(inst.launcher)];
-    if (inst.pack_id) {
-      parts.push("shared pack, installed v" + inst.installed_version);
-      if (inst.published_version) parts.push("latest v" + inst.published_version);
-    } else {
-      parts.push("not shared yet");
+  function publish(row) {
+    var body = { instance: row.instance, note: row.noteInput.value.trim() };
+    if (!row.extra.classList.contains("hidden")) {
+      body.minecraft = row.mcInput.value.trim();
+      body.loader = row.loaderSel.value;
+      body.loader_version = row.loaderVer.value.trim();
+      if (!body.minecraft) { toast("Type the Minecraft version first, for example 1.21.1."); return; }
     }
+    row.sending = true;
+    row.confirmBtn.disabled = true;
+    row.confirmBtn.textContent = "Publishing…";
+    api("/api/publish", body).then(function (res) {
+      row.noteInput.value = "";
+      setOpen(row, null);
+      toast("Published " + res.name + " as version " + res.version + ".");
+      refresh();
+    }).catch(function (e) {
+      toast(e.message);
+    }).finally(function () {
+      row.sending = false;
+      row.confirmBtn.disabled = false;
+      row.confirmBtn.textContent = "Confirm";
+      row.act.disabled = false;
+    });
+  }
+
+  function unshare(row, packId, name) {
+    row.yes.disabled = true;
+    row.yes.textContent = "Stopping…";
+    api("/api/unshare", { pack_id: packId }).then(function () {
+      setOpen(row, null);
+      toast("Stopped sharing " + name + ". Your copy stays on this PC.");
+      setTimeout(refresh, 1500);
+    }).catch(function (e) {
+      toast(e.message);
+    }).finally(function () {
+      row.yes.disabled = false;
+      row.yes.textContent = "Yes, stop sharing";
+    });
+  }
+
+  function updateLocalRow(row, inst) {
+    row.instance = inst.instance;
+    row.packId = inst.pack_id || "";
+    row.importPath = "";
+    row.detailQuery = "?instance=" + encodeURIComponent(inst.instance);
+    row.nameBtn.textContent = inst.name;
+
+    var parts = [launcherName(inst.launcher)];
     if (inst.minecraft) parts.push("Minecraft " + inst.minecraft);
-    row.sub.textContent = parts.join(" · ");
-    row.tag.classList.toggle("hidden", !inst.previous_pack_id);
-    row.publishBtn.classList.toggle("hidden", !canPublish);
-    updateUnshare(row.unshare, inst.pack_id, inst.name, !!inst.pack_id && canPublish);
+    if (inst.loader) parts.push(inst.loader + (inst.loader_version ? " " + inst.loader_version : ""));
+    parts.push(mods(inst.mods_count || 0));
+    parts.push(playedText(inst.last_played));
+    row.meta.textContent = parts.join(" · ");
+    row.nameBtn.title = inst.pack_id ? "Shared pack" : "";
+
+    if (inst.previous_pack_id) {
+      row.badge.className = "badge s-not-installed";
+      row.badge.textContent = "No longer shared";
+    } else if (inst.pack_id) {
+      row.badge.className = "badge s-up-to-date";
+      row.badge.textContent = "Shared v" + (inst.published_version || inst.installed_version || "");
+    } else {
+      row.badge.className = "badge s-not-installed";
+      row.badge.textContent = "Not shared";
+    }
+
+    row.question.textContent = "Stop sharing " + inst.name + "? Other PCs keep their copy but stop getting updates.";
+    row.onUnshare = function (r) { unshare(r, inst.pack_id, inst.name); };
+    row.stopLink.classList.toggle("hidden", !(inst.pack_id && canPublish));
+
+    if (canPublish) setAction(row, "publish", "Publish");
+    else setAction(row, "", "");
+
     var needsVersions = inst.launcher === "modrinth" && !inst.minecraft;
     row.extra.classList.toggle("hidden", !needsVersions);
-    if (needsVersions && inst.loader) row.loaderSelect.value = inst.loader;
+    if (needsVersions && inst.loader) row.loaderSel.value = inst.loader;
   }
 
   function renderLocal(state) {
@@ -649,13 +831,7 @@ h3.group-head { flex-wrap: wrap; }
           visible: contains(inst.name, q) && (sharedF === "all" || (sharedF === "shared") === !!inst.pack_id)
         };
       });
-      entries.sort(function (a, b) {
-        if (sort === "modified") {
-          var d = time(b.data.modified) - time(a.data.modified);
-          if (d) return d;
-        }
-        return a.data.name.toLowerCase() < b.data.name.toLowerCase() ? -1 : a.data.name.toLowerCase() > b.data.name.toLowerCase() ? 1 : 0;
-      });
+      sortEntries(entries, sort, function (d) { return d; });
       reconcile(section.querySelector("[data-rows]"), groupRows[g], entries, buildLocalRow, updateLocalRow);
 
       section.classList.toggle("hidden", launcherF !== "all" && launcherF !== g);
@@ -675,19 +851,7 @@ h3.group-head { flex-wrap: wrap; }
       : "Publishing is off on this PC. Add a publish_token to the Pack Share config file to share packs from here.";
   }
 
-  // ---- Packs on other PCs, one group per PC
-
-  function ago(s) {
-    var t = time(s);
-    if (!t) return "some time ago";
-    var m = Math.round((Date.now() - t) / 60000);
-    if (m < 1) return "just now";
-    if (m < 60) return m + " min ago";
-    var h = Math.round(m / 60);
-    if (h < 48) return h + (h === 1 ? " hour ago" : " hours ago");
-    var d = Math.round(h / 24);
-    return d + (d === 1 ? " day ago" : " days ago");
-  }
+  // ---- Packs on other PCs, one collapsible group per PC
 
   // latestRequest returns the newest request for one PC's instance (the list is newest first).
   function latestRequest(requests, pcId, instance) {
@@ -702,48 +866,34 @@ h3.group-head { flex-wrap: wrap; }
   function remoteStatusText(req, pcName) {
     if (!req) return "";
     switch (req.status) {
-      case "pending": return "Waiting for " + pcName + " to share it…";
+      case "pending": return "Waiting for " + pcName + "…";
       case "publishing": return "Sharing…";
-      case "failed": return req.message || "Sharing failed. Try again.";
-      default: return ""; // done: the card shows "Shared (vN)" instead
+      case "failed": return "Failed";
+      default: return "";
     }
   }
 
-  function buildRemoteRow(data) {
-    var titleLine = el("p", { class: "name" });
-    var sub = el("p", { class: "meta" });
-    var badge = el("span", { class: "badge s-up-to-date hidden" });
-    var head = el("div", { class: "row-head" }, [titleLine, badge]);
-    var noteInput = el("input", { type: "text", maxlength: "300", placeholder: "What changed? (for example: added Create)" });
-    var noteLabel = el("label", null, [el("span", { text: "Note" }), noteInput]);
-    var grid = el("div", { class: "grid" }, [noteLabel]);
-    var shareBtn = el("button", { type: "button", text: "Share" });
-    var actions = el("div", { class: "actions" }, [shareBtn]);
-    var noShare = el("p", { class: "hint hidden", text: "Sharing from this PC needs a publish token. Add publish_token to config.json." });
-    var statusLine = el("p", { class: "hint hidden" });
-    var offHint = el("p", { class: "hint hidden" });
-    var row = {
-      card: null, titleLine: titleLine, sub: sub, badge: badge, grid: grid, noteInput: noteInput,
-      shareBtn: shareBtn, actions: actions, noShare: noShare, statusLine: statusLine, offHint: offHint,
-      sending: false, pcId: data.pc.pc_id, instance: data.inst.instance, pcName: data.pc.name
-    };
-    row.card = el("div", { class: "card" }, [head, sub, grid, actions, noShare, statusLine, offHint]);
-
-    shareBtn.addEventListener("click", function () {
-      var body = { pc_id: row.pcId, instance: row.instance, note: noteInput.value.trim() };
-      row.sending = true;
-      shareBtn.disabled = true;
-      api("/api/request-publish", body).then(function () {
-        noteInput.value = "";
-        refresh();
-      }).catch(function (e) {
-        toast(e.message);
-      }).finally(function () {
-        row.sending = false;
-        shareBtn.disabled = false;
-      });
-    });
+  function buildRemoteRow() {
+    var row = buildRow();
+    row.onConfirm = function (r) { requestShare(r); };
     return row;
+  }
+
+  function requestShare(row) {
+    var body = { pc_id: row.pcId, instance: row.instance, note: row.noteInput.value.trim() };
+    row.sending = true;
+    row.confirmBtn.disabled = true;
+    api("/api/request-publish", body).then(function () {
+      row.noteInput.value = "";
+      setOpen(row, null);
+      refresh();
+    }).catch(function (e) {
+      toast(e.message);
+    }).finally(function () {
+      row.sending = false;
+      row.confirmBtn.disabled = false;
+      row.act.disabled = false;
+    });
   }
 
   function updateRemoteRow(row, data) {
@@ -751,98 +901,124 @@ h3.group-head { flex-wrap: wrap; }
     var inst = data.inst;
     row.pcId = pc.pc_id;
     row.instance = inst.instance;
-    row.pcName = pc.name;
-    row.titleLine.textContent = inst.name;
+    row.detailQuery = "?pc_id=" + encodeURIComponent(pc.pc_id) + "&instance=" + encodeURIComponent(inst.instance);
+    row.nameBtn.textContent = inst.name;
+
     var parts = [];
     if (inst.minecraft) parts.push("Minecraft " + inst.minecraft);
     if (inst.loader) parts.push(inst.loader + (inst.loader_version ? " " + inst.loader_version : ""));
-    parts.push(inst.mods_count + (inst.mods_count === 1 ? " mod" : " mods"));
-    row.sub.textContent = parts.join(" · ");
+    parts.push(mods(inst.mods_count || 0));
+    parts.push(playedText(inst.last_played));
 
-    row.badge.textContent = "Shared (v" + inst.published_version + ")";
-    row.badge.classList.toggle("hidden", !inst.shared);
-
-    var canShare = canPublish && !inst.shared;
     var req = latestRequest(data.requests, pc.pc_id, inst.instance);
     var active = !!req && (req.status === "pending" || req.status === "publishing");
-    row.grid.classList.toggle("hidden", !canShare);
-    row.actions.classList.toggle("hidden", !canShare);
-    row.noShare.classList.toggle("hidden", inst.shared || canPublish);
-    row.shareBtn.disabled = row.sending || active;
-
     var status = remoteStatusText(req, pc.name);
-    row.statusLine.textContent = status;
-    row.statusLine.classList.toggle("bad-text", !!req && req.status === "failed");
-    row.statusLine.classList.toggle("hidden", !status);
+    if (req && req.status === "failed") parts.push(req.message || "Sharing failed. Try again.");
+    var canShare = canPublish && !inst.shared;
+    if (!pc.online && canShare) parts.push(pc.name + " is off. It will share this next time it's on.");
+    row.meta.textContent = parts.join(" · ");
 
-    var off = !pc.online && canShare;
-    row.offHint.textContent = off ? pc.name + " is off. It will share this next time it's on." : "";
-    row.offHint.classList.toggle("hidden", !off);
+    if (inst.shared) {
+      row.badge.className = "badge s-up-to-date";
+      row.badge.textContent = "Shared v" + inst.published_version;
+    } else if (active) {
+      row.badge.className = "badge s-busy";
+      row.badge.textContent = status;
+    } else if (req && req.status === "failed") {
+      row.badge.className = "badge s-failed";
+      row.badge.textContent = "Failed";
+    } else {
+      row.badge.className = "badge s-not-installed";
+      row.badge.textContent = "Not shared";
+    }
+    row.stopLink.classList.add("hidden");
+    if (canShare) setAction(row, "share", "Share");
+    else setAction(row, "", "");
+    row.act.disabled = row.sending || active;
   }
 
-  function buildRemotePC() {
+  function buildPC() {
+    var chev = el("span", { class: "chev", "aria-hidden": "true", text: "▸" });
     var dot = el("span", { class: "dot" });
-    var name = el("span", {});
+    var name = el("span", { class: "pc-name" });
     var seen = el("span", { class: "meta" });
-    var children = [el("h3", { class: "group-head" }, [dot, name, seen])];
+    var count = el("span", { class: "count" });
+    var head = el("button", { type: "button", class: "pc-head", "aria-expanded": "false" }, [chev, dot, name, seen, count]);
+    var body = el("div", { class: "pc-body hidden" });
     var subs = {};
     GROUPS.forEach(function (g) {
-      var count = el("span", { class: "count", text: "0" });
+      var subCount = el("span", { class: "count", text: "0" });
       var empty = el("p", { class: "empty hidden" });
-      var rowsEl = el("div", {});
+      var list = el("div", { class: "list" });
       var wrap = el("div", { class: "remote-sub" }, [
-        el("h4", { class: "sub-head" }, [el("span", { text: LABEL[g] }), count]),
+        el("h4", { class: "sub-head" }, [el("span", { text: LABEL[g] }), subCount]),
         empty,
-        rowsEl
+        list
       ]);
-      subs[g] = { wrap: wrap, count: count, empty: empty, rowsEl: rowsEl, rows: new Map() };
-      children.push(wrap);
+      subs[g] = { wrap: wrap, count: subCount, empty: empty, list: list, rows: new Map() };
+      body.appendChild(wrap);
     });
-    return { card: el("section", { class: "group pc-group" }, children), dot: dot, name: name, seen: seen, subs: subs };
+    head.addEventListener("click", function () {
+      var id = card.getAttribute("data-pc");
+      openPCs[id] = !openPCs[id];
+      writeOpenPCs();
+      render();
+    });
+    var card = el("section", { class: "pc-group" }, [head, body]);
+    return { card: card, head: head, chev: chev, dot: dot, name: name, seen: seen, count: count, body: body, subs: subs };
   }
 
-  function updatePCRow(row, pc, state, q, launcherF) {
+  function pcOnlineText(pc) {
+    return pc.online ? "Online" : "Offline";
+  }
+
+  function updatePCRow(row, pc, state, q, launcherF, sort) {
+    row.card.setAttribute("data-pc", pc.pc_id);
     row.name.textContent = pc.name;
     row.dot.className = "dot" + (pc.online ? "" : " off");
-    row.dot.setAttribute("title", pc.online ? "Online" : "Offline");
-    row.dot.setAttribute("aria-label", pc.online ? "Online" : "Offline");
-    row.seen.textContent = "last seen " + ago(pc.last_seen);
+    row.dot.setAttribute("title", pcOnlineText(pc));
+    row.dot.setAttribute("aria-label", pcOnlineText(pc));
+    row.seen.textContent = "· last seen " + (time(pc.last_seen) ? ago(pc.last_seen) : "some time ago");
+    var shared = pc.instances.filter(function (i) { return i.shared; }).length;
+    row.count.textContent = pc.instances.length + (pc.instances.length === 1 ? " pack" : " packs") + " (" + shared + " shared)";
 
+    var matches = 0;
     GROUPS.forEach(function (g) {
       var sub = row.subs[g];
       var insts = pc.instances.filter(function (i) { return i.launcher === g; });
       var entries = insts.map(function (inst) {
-        return {
-          key: inst.instance,
-          data: { pc: pc, inst: inst, requests: state.requests },
-          visible: contains(inst.name, q) && (launcherF === "all" || launcherF === g)
-        };
+        var visible = contains(inst.name, q) && (launcherF === "all" || launcherF === g);
+        if (visible) matches++;
+        return { key: inst.instance, data: { pc: pc, inst: inst, requests: state.requests }, visible: visible };
       });
-      entries.sort(function (a, b) {
-        var x = a.data.inst.name.toLowerCase();
-        var y = b.data.inst.name.toLowerCase();
-        return x < y ? -1 : x > y ? 1 : 0;
-      });
-      reconcile(sub.rowsEl, sub.rows, entries, buildRemoteRow, updateRemoteRow);
+      sortEntries(entries, sort, function (d) { return d.inst; });
+      reconcile(sub.list, sub.rows, entries, buildRemoteRow, updateRemoteRow);
 
       sub.wrap.classList.toggle("hidden", launcherF !== "all" && launcherF !== g);
       sub.count.textContent = String(insts.length);
-      var visible = entries.filter(function (e) { return e.visible; }).length;
+      var visibleCount = entries.filter(function (e) { return e.visible; }).length;
       var msg = "";
       if (!insts.length) msg = pc.name + " has no " + LABEL[g] + " packs.";
-      else if (!visible) msg = "No packs match your search or filters.";
+      else if (!visibleCount) msg = "No packs match your search or filters.";
       sub.empty.textContent = msg;
       sub.empty.classList.toggle("hidden", !msg);
     });
+
+    // Searching opens the groups that have a match; otherwise the user's choice stands.
+    var open = !!openPCs[pc.pc_id] || (q !== "" && matches > 0);
+    row.body.classList.toggle("hidden", !open);
+    row.chev.parentNode.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   function renderRemote(state) {
     var q = query("local");
     var launcherF = val("local-launcher");
+    var sort = val("remote-sort");
     var pcs = state.pcs || [];
     var entries = pcs.map(function (pc) { return { key: pc.pc_id, data: pc, visible: true }; });
-    reconcile(document.getElementById("remote-pcs"), remoteRows, entries, buildRemotePC, function (row, pc) {
-      updatePCRow(row, pc, state, q, launcherF);
+    entries.sort(function (a, b) { return nameCmp(a.data.name, b.data.name); });
+    reconcile(document.getElementById("remote-pcs"), remoteRows, entries, buildPC, function (row, pc) {
+      updatePCRow(row, pc, state, q, launcherF, sort);
     });
 
     var msg = "";
@@ -852,6 +1028,191 @@ h3.group-head { flex-wrap: wrap; }
     empty.textContent = msg;
     empty.classList.toggle("hidden", !msg);
   }
+
+  // ---- Details drawer: a right-side panel on wide screens, a full-screen sheet on narrow ones.
+
+  var drawer = document.getElementById("drawer");
+  var scrim = document.getElementById("scrim");
+  var dTitle = document.getElementById("d-title");
+  var dBody = document.getElementById("d-body");
+  var returnFocus = null;
+  var drawerSeq = 0;
+
+  function drawerOpen() { return !drawer.classList.contains("hidden"); }
+
+  function openDetails(q) {
+    if (!q) return;
+    returnFocus = document.activeElement;
+    var seq = ++drawerSeq;
+    dTitle.textContent = "Loading…";
+    dBody.replaceChildren(el("p", { class: "loading", text: "Loading…" }));
+    drawer.classList.remove("hidden");
+    scrim.classList.remove("hidden");
+    document.getElementById("d-close").focus({ preventScroll: true });
+    api("/api/details" + q).then(function (d) {
+      if (seq !== drawerSeq || !drawerOpen()) return;
+      renderDetails(d);
+    }).catch(function (e) {
+      if (seq !== drawerSeq || !drawerOpen()) return;
+      dTitle.textContent = "Pack details";
+      dBody.replaceChildren(el("div", { class: "note-box bad", text: "Could not load this pack: " + e.message }));
+    });
+  }
+
+  function closeDetails() {
+    if (!drawerOpen()) return;
+    drawer.classList.add("hidden");
+    scrim.classList.add("hidden");
+    drawerSeq++;
+    var back = returnFocus;
+    returnFocus = null;
+    if (back && back.isConnected && typeof back.focus === "function") back.focus({ preventScroll: true });
+  }
+
+  function renderDetails(d) {
+    dTitle.textContent = d.name;
+    var nodes = [];
+
+    var status = "";
+    if (d.status === "up-to-date") status = "Up to date";
+    else if (d.status && STATUS_TEXT[d.status]) status = STATUS_TEXT[d.status];
+
+    var lastPlayed = time(d.last_played)
+      ? ago(d.last_played) + " (" + new Date(time(d.last_played)).toLocaleString() + ")"
+      : "Never played";
+    var memory = d.memory_mb ? (d.memory_mb >= 1024 ? (d.memory_mb / 1024).toFixed(1) + " GB" : d.memory_mb + " MB") : "";
+    var rows = [
+      ["Launcher", launcherName(d.launcher)],
+      ["Minecraft", d.minecraft || ""],
+      ["Loader", d.loader ? d.loader + (d.loader_version ? " " + d.loader_version : "") : ""],
+      ["Where", d.where || ""],
+      ["Status", status],
+      ["Installed", d.installed_version ? "v" + d.installed_version : ""],
+      ["Latest", d.published_version ? "v" + d.published_version : ""],
+      ["Last played", lastPlayed],
+      ["Created", dateText(d.created)],
+      ["Worlds", String(d.worlds || 0)],
+      ["Size", d.size_bytes ? bytes(d.size_bytes) : ""],
+      ["Memory", memory]
+    ];
+    var flat = [];
+    rows.forEach(function (r) {
+      if (r[1]) flat.push(el("dt", { text: r[0] }), el("dd", { text: r[1] }));
+    });
+    nodes.push(el("dl", { class: "facts" }, flat));
+    if (d.error) nodes.push(el("div", { class: "note-box bad", text: d.error }));
+
+    if (d.versions && d.versions.length) {
+      nodes.push(el("details", { class: "dsec", open: "" }, [
+        el("summary", { text: "Versions (" + d.versions.length + ")" }),
+        el("ul", { class: "dlist" }, d.versions.map(function (v) {
+          var who = [dateText(v.published_at), v.published_by ? "by " + v.published_by : "", v.files + (v.files === 1 ? " file" : " files")].filter(Boolean).join(" · ");
+          return el("li", null, [
+            el("div", null, [el("strong", { text: "v" + v.version }), el("span", { class: "meta", text: "  " + who })]),
+            v.note ? el("div", { class: "sub", text: v.note }) : null
+          ]);
+        }))
+      ]));
+    }
+
+    if (d.on_pcs && d.on_pcs.length) {
+      nodes.push(el("div", { class: "dsec" }, [
+        el("h3", { text: "On these PCs" }),
+        el("ul", { class: "dlist" }, d.on_pcs.map(function (p) {
+          var state = !p.unknown_version && p.out_of_date ? "Out of date" : p.unknown_version ? "Version unknown" : "Up to date";
+          var line = el("div", null, [
+            el("strong", { text: p.name + (p.this_pc ? " (this PC)" : "") }),
+            el("span", { class: "tag", text: "v" + (p.version || "?") }),
+            el("span", { class: "tag " + (p.out_of_date ? "bad-text" : ""), text: state }),
+            p.online ? null : el("span", { class: "tag", text: "off" })
+          ]);
+          return el("li", null, [line]);
+        }))
+      ]));
+    }
+
+    nodes.push(modsSection(d));
+
+    dBody.replaceChildren.apply(dBody, nodes.filter(Boolean));
+  }
+
+  // modsSection builds the mod list: a search box, and mods, resource packs and shader packs
+  // in their own groups.
+  function modsSection(d) {
+    var list = d.mods || [];
+    var mods = list.filter(function (m) { return m.kind === "mod"; });
+    var packs = list.filter(function (m) { return m.kind === "resourcepack"; });
+    var shaders = list.filter(function (m) { return m.kind === "shaderpack"; });
+    var disabled = mods.filter(function (m) { return m.disabled; }).length;
+
+    var search = el("input", { type: "search", class: "mod-search", placeholder: "Search mods", "aria-label": "Search mods" });
+    var headText = "Mods (" + mods.length + ")" + (disabled ? ", " + disabled + " disabled" : "");
+    var groups = el("div", null);
+    var note = null;
+    if (d.mods_note) note = el("div", { class: "note-box", text: d.mods_note });
+    if (d.mods_source === "none") note = el("div", { class: "note-box", text: d.mods_note || "No mod list yet." });
+    var sec = el("div", { class: "dsec" }, [el("h3", { text: headText }), note, search, groups]);
+
+    function itemsFor(entries, q) {
+      return entries.filter(function (m) {
+        return contains(m.name, q) || contains(m.file, q) || contains(m.version, q);
+      }).sort(function (a, b) { return nameCmp(a.name, b.name); }).map(function (m) {
+        var sub = [m.version ? "v" + m.version : "", m.file].filter(Boolean).join(" · ");
+        return el("li", null, [
+          el("div", null, [el("strong", { text: m.name }), m.disabled ? el("span", { class: "tag", text: "disabled" }) : null]),
+          el("div", { class: "sub", text: sub })
+        ]);
+      });
+    }
+
+    function paint() {
+      var q = search.value.trim().toLowerCase();
+      var parts = [];
+      var modItems = itemsFor(mods, q);
+      parts.push(el("ul", { class: "dlist" }, modItems));
+      if (!modItems.length && (mods.length || q)) parts[0].replaceChildren(el("li", { class: "meta", text: q ? "No mods match." : "No mods." }));
+      if (packs.length) {
+        var pItems = itemsFor(packs, q);
+        parts.push(el("details", { class: "dsec", open: "" }, [
+          el("summary", { text: "Resource packs (" + packs.length + ")" }),
+          el("ul", { class: "dlist" }, pItems)
+        ]));
+      }
+      if (shaders.length) {
+        var sItems = itemsFor(shaders, q);
+        parts.push(el("details", { class: "dsec" }, [
+          el("summary", { text: "Shader packs (" + shaders.length + ")" }),
+          el("ul", { class: "dlist" }, sItems)
+        ]));
+      }
+      groups.replaceChildren.apply(groups, parts);
+    }
+    search.addEventListener("input", paint);
+    paint();
+    return sec;
+  }
+
+  // Keep Tab inside the drawer while it is open.
+  drawer.addEventListener("keydown", function (e) {
+    if (e.key !== "Tab") return;
+    var items = Array.prototype.slice.call(drawer.querySelectorAll("button, input, select, textarea, a[href], [tabindex]"))
+      .filter(function (n) { return !n.disabled && n.tabIndex !== -1 && n.offsetParent !== null; });
+    if (!items.length) return;
+    var first = items[0];
+    var last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement === drawer)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && drawerOpen()) closeDetails();
+  });
+  scrim.addEventListener("click", closeDetails);
+  document.getElementById("d-close").addEventListener("click", closeDetails);
 
   // ---- Page
 
@@ -892,7 +1253,8 @@ h3.group-head { flex-wrap: wrap; }
     });
   }
 
-  ["local", "shared"].forEach(function (section) {
+  readOpenPCs();
+  ["local", "shared", "remote"].forEach(function (section) {
     readView(section);
     PREF_KEYS[section].fields.forEach(function (f) {
       document.getElementById(f[1]).addEventListener("change", function () {
@@ -900,7 +1262,8 @@ h3.group-head { flex-wrap: wrap; }
         render();
       });
     });
-    document.getElementById(section + "-search").addEventListener("input", render);
+    var search = document.getElementById(section + "-search");
+    if (search) search.addEventListener("input", render);
   });
 
   document.getElementById("check-now").addEventListener("click", function () {

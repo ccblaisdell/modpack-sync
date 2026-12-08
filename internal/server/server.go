@@ -36,6 +36,7 @@ type Server struct {
 	maxBlob     int64
 	publishMu   sync.Mutex // serializes version assignment on publish
 	reqMu       sync.Mutex // serializes publish-request writes and dedupe
+	modsMu      sync.Mutex // serializes stored mod lists and their index
 	now         func() time.Time
 	mux         *http.ServeMux
 }
@@ -71,6 +72,7 @@ func New(cfg Config) (*Server, error) {
 		mux:         http.NewServeMux(),
 	}
 	s.mux.HandleFunc("GET /api/packs", s.handleListPacks)
+	s.mux.HandleFunc("GET /api/packs/{id}/versions", s.handleListVersions)
 	s.mux.HandleFunc("GET /api/packs/{id}/versions/latest", s.handleGetLatest)
 	s.mux.HandleFunc("GET /api/packs/{id}/versions/{n}", s.handleGetVersion)
 	s.mux.HandleFunc("POST /api/packs/{id}/versions", s.handlePublish)
@@ -79,6 +81,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/blobs/{sha}", s.handleGetBlob) // also serves HEAD
 	s.mux.HandleFunc("POST /api/blobs/{sha}", s.handlePutBlob)
 	s.mux.HandleFunc("PUT /api/pcs/{pc_id}", s.handlePutPC)
+	s.mux.HandleFunc("PUT /api/pcs/{pc_id}/mods/{instance_key}", s.handlePutMods)
+	s.mux.HandleFunc("GET /api/pcs/{pc_id}/mods/{instance_key}", s.handleGetMods)
 	s.mux.HandleFunc("GET /api/pcs", s.handleListPCs)
 	s.mux.HandleFunc("POST /api/requests", s.handleCreateRequest)
 	s.mux.HandleFunc("GET /api/requests", s.handleListRequests)

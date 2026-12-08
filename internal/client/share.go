@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/ccblaisdell/modpack-sync/internal/modinfo"
 )
 
 // Request statuses, as the server stores them.
@@ -19,14 +21,22 @@ const (
 
 // PCInstance is one instance on a PC, as the PC reports it to the server.
 type PCInstance struct {
-	Launcher      string    `json:"launcher"`
-	Name          string    `json:"name"`
-	Minecraft     string    `json:"minecraft"`
-	Loader        string    `json:"loader"`
-	LoaderVersion string    `json:"loader_version"`
-	PackID        string    `json:"pack_id,omitempty"`
-	Modified      time.Time `json:"modified"`
-	ModsCount     int       `json:"mods_count"`
+	Launcher         string     `json:"launcher"`
+	Name             string     `json:"name"`
+	Minecraft        string     `json:"minecraft"`
+	Loader           string     `json:"loader"`
+	LoaderVersion    string     `json:"loader_version"`
+	PackID           string     `json:"pack_id,omitempty"`
+	InstalledVersion int        `json:"installed_version,omitempty"`
+	Modified         time.Time  `json:"modified"`
+	ModsCount        int        `json:"mods_count"`
+	ModsHash         string     `json:"mods_hash,omitempty"`
+	ModsStoredHash   string     `json:"mods_stored_hash,omitempty"`
+	LastPlayed       *time.Time `json:"last_played,omitempty"`
+	Created          *time.Time `json:"created,omitempty"`
+	Worlds           int        `json:"worlds"`
+	SizeBytes        int64      `json:"size_bytes"`
+	MemoryMB         int        `json:"memory_mb,omitempty"`
 }
 
 // PCInventory is the body of PUT /api/pcs/{pc_id}: a PC's name and instances.
@@ -86,14 +96,75 @@ func (c *Client) sendJSON(ctx context.Context, method, path string, v any) (*htt
 	return c.do(ctx, method, path, bytes.NewReader(data), int64(len(data)), "application/json")
 }
 
-// PutPC sends this PC's inventory. The server stamps it as seen now.
-func (c *Client) PutPC(ctx context.Context, pcID string, inv PCInventory) error {
+// PutPC sends this PC's inventory. The server stamps it as seen now, and answers
+// with the record it stored, including each instance's ModsStoredHash.
+func (c *Client) PutPC(ctx context.Context, pcID string, inv PCInventory) (PC, error) {
 	resp, err := c.sendJSON(ctx, http.MethodPut, "/api/pcs/"+url.PathEscape(pcID), inv)
+	if err != nil {
+		return PC{}, err
+	}
+	defer resp.Body.Close()
+	if err := checkStatus(resp, http.StatusOK); err != nil {
+		return PC{}, err
+	}
+	var out PC
+	return out, json.NewDecoder(resp.Body).Decode(&out)
+}
+
+// PutPCMods stores one instance's mod list on the server.
+func (c *Client) PutPCMods(ctx context.Context, pcID, instanceKey string, body ModsBody) error {
+	resp, err := c.sendJSON(ctx, http.MethodPut,
+		"/api/pcs/"+url.PathEscape(pcID)+"/mods/"+url.PathEscape(instanceKey), body)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	return checkStatus(resp, http.StatusOK)
+}
+
+// GetPCMods returns the mod list a PC last sent for one instance. A list that
+// was never sent gives an *Error with status 404.
+func (c *Client) GetPCMods(ctx context.Context, pcID, instanceKey string) (ModsBody, error) {
+	resp, err := c.do(ctx, http.MethodGet,
+		"/api/pcs/"+url.PathEscape(pcID)+"/mods/"+url.PathEscape(instanceKey), nil, 0, "")
+	if err != nil {
+		return ModsBody{}, err
+	}
+	defer resp.Body.Close()
+	if err := checkStatus(resp, http.StatusOK); err != nil {
+		return ModsBody{}, err
+	}
+	var out ModsBody
+	return out, json.NewDecoder(resp.Body).Decode(&out)
+}
+
+// ModsBody is a mod list as the server stores it: the list's hash and its entries.
+type ModsBody struct {
+	ModsHash string        `json:"mods_hash"`
+	Mods     []modinfo.Mod `json:"mods"`
+}
+
+// VersionSummary is one entry of GET /api/packs/{id}/versions.
+type VersionSummary struct {
+	Version     int       `json:"version"`
+	PublishedAt time.Time `json:"published_at"`
+	PublishedBy string    `json:"published_by"`
+	Note        string    `json:"note"`
+	Files       int       `json:"files"`
+}
+
+// PackVersions lists every version of a pack, newest first, without file lists.
+func (c *Client) PackVersions(ctx context.Context, packID string) ([]VersionSummary, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/api/packs/"+url.PathEscape(packID)+"/versions", nil, 0, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if err := checkStatus(resp, http.StatusOK); err != nil {
+		return nil, err
+	}
+	var out []VersionSummary
+	return out, json.NewDecoder(resp.Body).Decode(&out)
 }
 
 // ListPCs returns every PC that has reported, by name.

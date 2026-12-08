@@ -288,7 +288,7 @@ func TestStateListsOtherPCsAndRequests(t *testing.T) {
 		{Launcher: "curseforge", Name: "Skyblock", Minecraft: "1.20.1", PackID: sharedID, ModsCount: 1},
 	}}
 	const otherID = "pcoth001"
-	if err := r.client().PutPC(r.ctx, otherID, other); err != nil {
+	if _, err := r.client().PutPC(r.ctx, otherID, other); err != nil {
 		t.Fatal(err)
 	}
 	created, err := r.client().CreateRequest(r.ctx, client.NewShareRequest{

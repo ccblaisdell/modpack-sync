@@ -57,7 +57,7 @@ func TestPoolSharingCallsFallBack(t *testing.T) {
 	p.ProbeTimeout = time.Second
 	ctx := context.Background()
 
-	if err := p.PutPC(ctx, "pcaaaa01", PCInventory{PCName: "Example Desk", Instances: []PCInstance{}}); err != nil {
+	if _, err := p.PutPC(ctx, "pcaaaa01", PCInventory{PCName: "Example Desk", Instances: []PCInstance{}}); err != nil {
 		t.Fatalf("PutPC: %v", err)
 	}
 	pcs, err := p.ListPCs(ctx)

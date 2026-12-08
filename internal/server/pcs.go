@@ -24,14 +24,25 @@ const (
 
 // PCInstance is one instance on a PC, as the PC reports it.
 type PCInstance struct {
-	Launcher      string    `json:"launcher"`
-	Name          string    `json:"name"`
-	Minecraft     string    `json:"minecraft"`
-	Loader        string    `json:"loader"`
-	LoaderVersion string    `json:"loader_version"`
-	PackID        string    `json:"pack_id,omitempty"`
-	Modified      time.Time `json:"modified"`
-	ModsCount     int       `json:"mods_count"`
+	Launcher         string    `json:"launcher"`
+	Name             string    `json:"name"`
+	Minecraft        string    `json:"minecraft"`
+	Loader           string    `json:"loader"`
+	LoaderVersion    string    `json:"loader_version"`
+	PackID           string    `json:"pack_id,omitempty"`
+	InstalledVersion int       `json:"installed_version,omitempty"`
+	Modified         time.Time `json:"modified"`
+	ModsCount        int       `json:"mods_count"`
+	// ModsHash is the SHA-256 of the instance's mod list as the PC holds it.
+	ModsHash string `json:"mods_hash,omitempty"`
+	// ModsStoredHash is set by the server: the mods_hash of the list it stores
+	// for this instance, or empty if it has none. The PC sends its own value as "".
+	ModsStoredHash string     `json:"mods_stored_hash,omitempty"`
+	LastPlayed     *time.Time `json:"last_played,omitempty"`
+	Created        *time.Time `json:"created,omitempty"`
+	Worlds         int        `json:"worlds"`
+	SizeBytes      int64      `json:"size_bytes"`
+	MemoryMB       int        `json:"memory_mb,omitempty"`
 }
 
 // PCReport is the body of PUT /api/pcs/{pc_id}.
@@ -85,6 +96,13 @@ func (s *Server) handlePutPC(w http.ResponseWriter, r *http.Request) {
 		AppVersion: rep.AppVersion,
 		Instances:  rep.Instances,
 	}
+	// The record and the stored lists change together, under modsMu.
+	s.modsMu.Lock()
+	defer s.modsMu.Unlock()
+	if err := s.syncStoredMods(id, rec.Instances); err != nil {
+		s.serverError(w, err)
+		return
+	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		s.serverError(w, err)
@@ -124,8 +142,10 @@ func validatePCReport(rep *PCReport) error {
 			return fmt.Errorf("instances[%d]: a version field is longer than %d characters", i, maxPCField)
 		case in.PackID != "" && !manifest.ValidPackID(in.PackID):
 			return fmt.Errorf("instances[%d]: pack_id is not valid", i)
-		case in.ModsCount < 0:
-			return fmt.Errorf("instances[%d]: mods_count cannot be negative", i)
+		case in.ModsCount < 0, in.InstalledVersion < 0, in.Worlds < 0, in.SizeBytes < 0, in.MemoryMB < 0:
+			return fmt.Errorf("instances[%d]: counts and sizes cannot be negative", i)
+		case in.ModsHash != "" && !manifest.ValidSHA256(in.ModsHash):
+			return fmt.Errorf("instances[%d]: mods_hash is not a SHA-256 digest", i)
 		}
 	}
 	return nil

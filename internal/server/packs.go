@@ -77,6 +77,49 @@ func (s *Server) handleListPacks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
+// VersionSummary is one entry of GET /api/packs/{id}/versions. It leaves out the
+// file list, which is most of a manifest.
+type VersionSummary struct {
+	Version     int       `json:"version"`
+	PublishedAt time.Time `json:"published_at"`
+	PublishedBy string    `json:"published_by"`
+	Note        string    `json:"note"`
+	Files       int       `json:"files"`
+}
+
+// handleListVersions lists every version of a pack, newest first.
+func (s *Server) handleListVersions(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !manifest.ValidPackID(id) {
+		writeError(w, http.StatusNotFound, "no such pack")
+		return
+	}
+	latest, err := s.latestVersion(id)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	out := []VersionSummary{}
+	for n := latest; n >= 1; n-- {
+		m, err := s.readVersion(id, n)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			s.serverError(w, err)
+			return
+		}
+		out = append(out, VersionSummary{
+			Version:     m.Version,
+			PublishedAt: m.PublishedAt,
+			PublishedBy: m.PublishedBy,
+			Note:        m.Note,
+			Files:       len(m.Files),
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // handleGetLatest serves the newest manifest of a pack.
 func (s *Server) handleGetLatest(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")

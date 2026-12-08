@@ -21,7 +21,10 @@ type API interface {
 	Publish(ctx context.Context, m manifest.Manifest) (manifest.Manifest, error)
 	Unshare(ctx context.Context, packID string) (Unshared, error)
 	ListUnshared(ctx context.Context) ([]Unshared, error)
-	PutPC(ctx context.Context, pcID string, inv PCInventory) error
+	PutPC(ctx context.Context, pcID string, inv PCInventory) (PC, error)
+	PutPCMods(ctx context.Context, pcID, instanceKey string, body ModsBody) error
+	GetPCMods(ctx context.Context, pcID, instanceKey string) (ModsBody, error)
+	PackVersions(ctx context.Context, packID string) ([]VersionSummary, error)
 	ListPCs(ctx context.Context) ([]PC, error)
 	CreateRequest(ctx context.Context, in NewShareRequest) (ShareRequest, error)
 	ListRequests(ctx context.Context, pcID string) ([]ShareRequest, error)
@@ -215,9 +218,26 @@ func (p *Pool) ListUnshared(ctx context.Context) ([]Unshared, error) {
 }
 
 // PutPC is Client.PutPC on the chosen server. Sending the same inventory twice is harmless, so it may retry.
-func (p *Pool) PutPC(ctx context.Context, pcID string, inv PCInventory) error {
-	_, err := call(ctx, p, true, func(c *Client) (struct{}, error) { return struct{}{}, c.PutPC(ctx, pcID, inv) })
+func (p *Pool) PutPC(ctx context.Context, pcID string, inv PCInventory) (PC, error) {
+	return call(ctx, p, true, func(c *Client) (PC, error) { return c.PutPC(ctx, pcID, inv) })
+}
+
+// PutPCMods is Client.PutPCMods on the chosen server. Storing the same list twice is harmless, so it may retry.
+func (p *Pool) PutPCMods(ctx context.Context, pcID, instanceKey string, body ModsBody) error {
+	_, err := call(ctx, p, true, func(c *Client) (struct{}, error) {
+		return struct{}{}, c.PutPCMods(ctx, pcID, instanceKey, body)
+	})
 	return err
+}
+
+// GetPCMods is Client.GetPCMods on the chosen server.
+func (p *Pool) GetPCMods(ctx context.Context, pcID, instanceKey string) (ModsBody, error) {
+	return call(ctx, p, true, func(c *Client) (ModsBody, error) { return c.GetPCMods(ctx, pcID, instanceKey) })
+}
+
+// PackVersions is Client.PackVersions on the chosen server.
+func (p *Pool) PackVersions(ctx context.Context, packID string) ([]VersionSummary, error) {
+	return call(ctx, p, true, func(c *Client) ([]VersionSummary, error) { return c.PackVersions(ctx, packID) })
 }
 
 // ListPCs is Client.ListPCs on the chosen server.
