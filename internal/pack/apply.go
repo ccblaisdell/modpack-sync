@@ -15,7 +15,7 @@ import (
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
 )
 
-// BlobFetcher downloads a blob by its SHA-256. client.Client implements it.
+// BlobFetcher downloads a blob by its SHA-256. client.Client and client.Pool implement it.
 type BlobFetcher interface {
 	FetchBlob(ctx context.Context, sha string, w io.Writer) error
 }

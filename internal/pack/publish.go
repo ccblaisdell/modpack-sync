@@ -23,7 +23,7 @@ type PublishOptions struct {
 
 // Publish snapshots an instance, uploads the blobs the server lacks, publishes
 // a new version, and remembers the pack ID and version in the instance's marker file.
-func Publish(ctx context.Context, c *client.Client, inst launcher.Instance, opts PublishOptions) (manifest.Manifest, error) {
+func Publish(ctx context.Context, c client.API, inst launcher.Instance, opts PublishOptions) (manifest.Manifest, error) {
 	st, _, err := ReadState(inst.Dir)
 	if err != nil {
 		return manifest.Manifest{}, err
@@ -95,7 +95,7 @@ func Publish(ctx context.Context, c *client.Client, inst launcher.Instance, opts
 	return stored, nil
 }
 
-func uploadFile(ctx context.Context, c *client.Client, sha, local string) error {
+func uploadFile(ctx context.Context, c client.API, sha, local string) error {
 	f, err := os.Open(local)
 	if err != nil {
 		return err

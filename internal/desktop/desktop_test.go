@@ -351,6 +351,35 @@ func TestStateAPIWithServerDown(t *testing.T) {
 	}
 }
 
+func TestStateReportsFallbackServer(t *testing.T) {
+	r := newRig(t)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	svc := New(Options{
+		Config:     config.Config{Server: gone.URL, PublishToken: testToken, PollSeconds: 60, FallbackServers: []string{r.server}},
+		ImportsDir: r.imports,
+		Launchers:  func() []launcher.Launcher { return nil },
+		Logger:     quietLogger(),
+	})
+	st := svc.State(r.ctx)
+	if !st.ServerOK || !st.OnFallback || st.ActiveServer != r.server || st.Server != gone.URL {
+		t.Errorf("state = server %q active %q on_fallback=%v server_ok=%v, want the fallback in use",
+			st.Server, st.ActiveServer, st.OnFallback, st.ServerOK)
+	}
+
+	// With the primary reachable, the state reports it and no fallback.
+	primary := New(Options{
+		Config:     config.Config{Server: r.server, PublishToken: testToken, PollSeconds: 60, FallbackServers: []string{gone.URL}},
+		ImportsDir: r.imports,
+		Launchers:  func() []launcher.Launcher { return nil },
+		Logger:     quietLogger(),
+	})
+	st = primary.State(r.ctx)
+	if !st.ServerOK || st.OnFallback || st.ActiveServer != r.server {
+		t.Errorf("state = active %q on_fallback=%v server_ok=%v, want the primary", st.ActiveServer, st.OnFallback, st.ServerOK)
+	}
+}
+
 func TestCSRFGuard(t *testing.T) {
 	r := newRig(t)
 	cases := []struct {

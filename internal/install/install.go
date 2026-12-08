@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,9 +51,11 @@ type Paths struct {
 }
 
 // Options are the settings to write into config.json. A nil field is left as it is.
+// A non-nil empty FallbackServers clears the saved fallbacks.
 type Options struct {
-	Server       *string
-	PublishToken *string
+	Server          *string
+	PublishToken    *string
+	FallbackServers []string
 }
 
 // DefaultPaths returns the real per-user locations for goos.
@@ -119,7 +122,7 @@ func Install(p Paths, opts Options, run Runner, out io.Writer) error {
 	if p.AppDir == "" {
 		return errors.New("no per-user program folder")
 	}
-	if opts.Server != nil || opts.PublishToken != nil {
+	if opts.Server != nil || opts.PublishToken != nil || opts.FallbackServers != nil {
 		if err := writeSettings(p.ConfigFile, opts); err != nil {
 			return err
 		}
@@ -200,6 +203,15 @@ func writeSettings(path string, opts Options) error {
 	}
 	if opts.PublishToken != nil {
 		cfg.PublishToken = strings.TrimSpace(*opts.PublishToken)
+	}
+	if opts.FallbackServers != nil {
+		for _, s := range opts.FallbackServers {
+			u, err := url.Parse(s)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("--fallback-server needs an http:// or https:// URL, got %q", s)
+			}
+		}
+		cfg.FallbackServers = opts.FallbackServers
 	}
 	return config.Save(path, cfg)
 }

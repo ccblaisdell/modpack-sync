@@ -219,6 +219,52 @@ func TestSettingsFlagsKeepOtherValues(t *testing.T) {
 	}
 }
 
+func TestFallbackServersSetKeepAndClear(t *testing.T) {
+	p, _ := testPaths(t, "linux")
+	fr := &fakeRunner{}
+	fallbacks := func(t *testing.T) []string {
+		t.Helper()
+		cfg, err := config.Load(p.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.FallbackServers
+	}
+
+	opts := Options{FallbackServers: []string{"http://100.64.0.1:8765", "https://pack.example.test"}}
+	if err := Install(p, opts, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fallbacks(t); len(got) != 2 || got[0] != "http://100.64.0.1:8765" || got[1] != "https://pack.example.test" {
+		t.Errorf("fallback_servers = %q", got)
+	}
+
+	// Leaving the flag out keeps the saved fallbacks.
+	if err := Install(p, Options{PublishToken: str("secret")}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fallbacks(t); len(got) != 2 {
+		t.Errorf("fallback_servers = %q after an install without the flag, want them kept", got)
+	}
+
+	// A bad URL is refused and nothing is saved.
+	err := Install(p, Options{FallbackServers: []string{"100.64.0.1:8765"}}, fr.run, &bytes.Buffer{})
+	if err == nil {
+		t.Fatal("a fallback without a scheme was accepted")
+	}
+	if got := fallbacks(t); len(got) != 2 {
+		t.Errorf("fallback_servers = %q after a refused value, want them kept", got)
+	}
+
+	// An empty, non-nil list clears them.
+	if err := Install(p, Options{FallbackServers: []string{}}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := fallbacks(t); len(got) != 0 {
+		t.Errorf("fallback_servers = %q, want none after clearing", got)
+	}
+}
+
 func TestLinuxWithSystemd(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("path separators")

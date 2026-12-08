@@ -672,9 +672,11 @@ button:disabled { opacity: 0.5; cursor: default; }
     } else {
       b.classList.add("hidden");
     }
-    document.getElementById("server-line").textContent = state.server_ok
-      ? "Connected to " + state.server
-      : "Home server is not reachable";
+    document.getElementById("server-line").textContent = !state.server_ok
+      ? "Home server is not reachable"
+      : state.on_fallback
+        ? "Connected through backup route"
+        : "Connected to home server";
   }
 
   // render redraws from the last state. It reads the sort and filter controls, so

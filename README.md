@@ -59,6 +59,25 @@ packshare install --server http://homeassistant.local:8765 --publish-token <toke
 
 Both flags are saved in `config.json`. If you leave them out on a later run, the saved values stay.
 
+### Reaching the server away from home (fallback_servers)
+
+`server` is always tried first. If it does not answer within 3 seconds, the app tries each address in `fallback_servers` in order and uses the first one that answers. While it is on a fallback, the app checks `server` again every 5 minutes and switches back once it is reachable. If the server in use stops answering, the app picks again straight away. The Pack Share window says "Connected through backup route" while a fallback is in use.
+
+A common setup is the home address as the primary, and the server's Tailscale address as the fallback. Here, `100.64.0.1` stands in for the server's Tailscale address:
+
+```
+packshare install --server http://homeassistant.local:8765 --fallback-server http://100.64.0.1:8765
+```
+
+The flag can be repeated, or take a comma-separated list: `--fallback-server URL1,URL2`. Leaving it out keeps the saved list. Passing `--fallback-server ""` clears it. The same setting in `config.json`:
+
+```json
+{
+  "server": "http://homeassistant.local:8765",
+  "fallback_servers": ["http://100.64.0.1:8765"]
+}
+```
+
 To remove it, run `packshare uninstall`. That stops the app and removes the autostart and shortcuts. Add `--purge` to remove the program folder and `config.json` too.
 
 On macOS an unsigned download can be blocked the first time. If so, run `xattr -d com.apple.quarantine <file>` on it, then `install` again.

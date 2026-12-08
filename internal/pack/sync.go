@@ -111,7 +111,7 @@ type localInstance struct {
 // It returns one SyncResult per pack, or per instance of a pack. Errors are returned
 // only when the whole pass cannot run (launchers or server unreachable); per-pack
 // problems are Results with Outcome failed.
-func Sync(ctx context.Context, c *client.Client, launchers []launcher.Launcher, opts SyncOptions) ([]SyncResult, error) {
+func Sync(ctx context.Context, c client.API, launchers []launcher.Launcher, opts SyncOptions) ([]SyncResult, error) {
 	running := opts.Running
 	if running == nil {
 		running = MinecraftRunning
@@ -171,7 +171,7 @@ func Sync(ctx context.Context, c *client.Client, launchers []launcher.Launcher, 
 // a pack keeps its folder and files; only its marker drops the pack ID, so the
 // notice is returned once. A pack that is listed again (re-shared) is left alone.
 // If the server cannot say what was unshared, nothing changes.
-func syncUnshared(ctx context.Context, c *client.Client, packs []client.PackSummary, byPack map[string][]localInstance, opts SyncOptions) []SyncResult {
+func syncUnshared(ctx context.Context, c client.API, packs []client.PackSummary, byPack map[string][]localInstance, opts SyncOptions) []SyncResult {
 	gone, err := c.ListUnshared(ctx)
 	if err != nil {
 		slog.Warn("cannot list unshared packs", "err", err)

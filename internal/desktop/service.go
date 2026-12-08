@@ -47,7 +47,7 @@ type Options struct {
 // Service is the background loop plus the state the UI reads.
 type Service struct {
 	opts    Options
-	cli     *client.Client
+	cli     *client.Pool
 	poker   *pack.Poker
 	trigger chan struct{}
 
@@ -77,11 +77,16 @@ func New(opts Options) *Service {
 	}
 	return &Service{
 		opts:     opts,
-		cli:      client.New(opts.Config.Server, opts.Config.PublishToken),
+		cli:      client.NewPool(serverList(opts.Config), opts.Config.PublishToken),
 		poker:    &pack.Poker{AppRunning: opts.AppRunning},
 		trigger:  make(chan struct{}, 1),
 		notified: map[string]bool{},
 	}
+}
+
+// serverList is the primary server followed by the fallbacks, in the order to try them.
+func serverList(cfg config.Config) []string {
+	return append([]string{cfg.Server}, cfg.FallbackServers...)
 }
 
 func defaultLaunchers() []launcher.Launcher {
@@ -222,13 +227,15 @@ func (s *Service) notify(body string) {
 
 // State is what GET /api/state returns.
 type State struct {
-	Server     string         `json:"server"`
-	ServerOK   bool           `json:"server_ok"`
-	CanPublish bool           `json:"can_publish"`
-	Error      string         `json:"error,omitempty"`
-	Packs      []PackView     `json:"packs"`
-	Local      []LocalView    `json:"local"`
-	Launchers  []LauncherView `json:"launchers"`
+	Server       string         `json:"server"`        // the primary server from config.json
+	ActiveServer string         `json:"active_server"` // the server in use now, which may be a fallback
+	OnFallback   bool           `json:"on_fallback"`   // true while ActiveServer is a fallback
+	ServerOK     bool           `json:"server_ok"`
+	CanPublish   bool           `json:"can_publish"`
+	Error        string         `json:"error,omitempty"`
+	Packs        []PackView     `json:"packs"`
+	Local        []LocalView    `json:"local"`
+	Launchers    []LauncherView `json:"launchers"`
 }
 
 // LauncherView says whether one launcher is installed on this PC.
@@ -284,6 +291,9 @@ func (s *Service) State(ctx context.Context) State {
 	if err != nil {
 		st.Error = "cannot reach the Pack Share server"
 	}
+	active, fallback := s.cli.Active()
+	st.ActiveServer = active
+	st.OnFallback = st.ServerOK && fallback
 
 	latest := map[string]client.PackSummary{}
 	for _, p := range packs {
