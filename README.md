@@ -30,9 +30,9 @@ files by SHA-256 under `/share/packshare/` and serves the version manifests.
 ## Install the server on Home Assistant
 
 1. On the PC you build from, run `make addon-bundle` (`make dist` does it too). It cross-compiles the server into `addon/packshare/bin/`.
-2. Copy the `addon/packshare` folder to `/addons/packshare` on the Home Assistant host (the Samba or SSH add-on can reach `/addons`).
-3. In Home Assistant, go to **Settings → Add-ons → Add-on store**, press **⋮ → Check for updates**, then scroll to **Local add-ons**.
-4. Choose **Pack Share → Install**, then **Start**.
+2. Copy the `addon/packshare` folder to the Home Assistant host's local apps folder. Newer Home Assistant calls add-ons "apps", and the folder is `/local_apps/packshare` as seen from the SSH app; older versions use `/addons/packshare`.
+3. Over SSH, run `ha store reload`, then `ha apps install local_packshare` and `ha apps start local_packshare`. In the UI, go to **Settings → Apps (Add-ons) → store → ⋮ → Check for updates → Local apps → Pack Share → Install → Start**.
+4. To update after changing the code, copy the folder again and run `ha store reload && ha apps update local_packshare` (or `ha apps rebuild local_packshare` if the version number didn't change).
 5. The publish token is in `/share/packshare/publish-token` on the host. Publishing PCs need it (see below).
 
 ## Install on a PC
