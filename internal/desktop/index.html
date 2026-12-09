@@ -606,6 +606,10 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       h ^= s.charCodeAt(i);
       h = Math.imul(h, 16777619);
     }
+    // Final avalanche (murmur3 fmix32) so names differing only in the last letter get distant hues.
+    h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b);
+    h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35);
+    h ^= h >>> 16;
     return h >>> 0;
   }
 
