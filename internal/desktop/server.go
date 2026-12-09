@@ -44,6 +44,7 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("GET /{$}", h.index)
 	h.mux.HandleFunc("GET /api/state", h.state)
 	h.mux.HandleFunc("GET /api/details", h.details)
+	h.mux.HandleFunc("GET /api/icon", h.icon)
 	h.mux.HandleFunc("POST /api/publish", h.guard(h.publish))
 	h.mux.HandleFunc("POST /api/unshare", h.guard(h.unshare))
 	h.mux.HandleFunc("POST /api/reveal", h.guard(h.reveal))
@@ -98,6 +99,25 @@ func (h *uiHandler) details(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+// icon serves one local instance's icon image. The UI asks only for instances
+// whose state says they have one; anything else gets a 404.
+func (h *uiHandler) icon(w http.ResponseWriter, r *http.Request) {
+	instance := r.URL.Query().Get("instance")
+	if instance == "" {
+		http.Error(w, "instance is required", http.StatusBadRequest)
+		return
+	}
+	b, ct, err := h.svc.Icon(instance)
+	if err != nil {
+		http.Error(w, "no icon", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(b)
 }
 
 func (h *uiHandler) publish(w http.ResponseWriter, r *http.Request) {

@@ -301,6 +301,8 @@ type LocalView struct {
 	Worlds     int        `json:"worlds"`
 	SizeBytes  int64      `json:"size_bytes"`
 	MemoryMB   int        `json:"memory_mb,omitempty"`
+	// Icon is true when GET /api/icon can serve this instance's icon.
+	Icon bool `json:"icon,omitempty"`
 }
 
 // State reads the server's pack list and this PC's instances.
@@ -423,6 +425,7 @@ func (s *Service) localInstances(launchers []launcher.Launcher, latest map[strin
 					v.UnsharedAt = st.UnsharedAt
 				}
 			}
+			v.Icon = HasIcon(inst)
 			mc, loader := pack.KnownVersions(inst)
 			v.Minecraft = mc
 			v.LoaderType = loader.Type

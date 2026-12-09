@@ -34,6 +34,9 @@ type Info struct {
 	// Created and LastPlayed come from the instances table. Zero means unknown.
 	Created    time.Time
 	LastPlayed time.Time
+	// IconPath is the absolute path of the instance's icon image in app.db, or
+	// empty. Only instances with a game version carry it.
+	IconPath string
 }
 
 // ReadDB copies app.db in dataDir, reads it, and returns the info of every
@@ -156,6 +159,8 @@ func queryInstances(db *sql.DB) (map[string]Info, error) {
 		return nil, err
 	}
 
+	icons := queryIcons(db)
+
 	out := map[string]Info{}
 	for _, i := range insts {
 		var chosen contentSet
@@ -180,9 +185,28 @@ func queryInstances(db *sql.DB) (map[string]Info, error) {
 			LoaderVersion: chosen.loaderVersion,
 			Created:       unixTime(i.created),
 			LastPlayed:    unixTime(i.played),
+			IconPath:      icons[i.name],
 		}
 	}
 	return out, nil
+}
+
+// queryIcons maps each instance folder name to its icon_path. Older app
+// versions may lack the column; then there are no icons.
+func queryIcons(db *sql.DB) map[string]string {
+	out := map[string]string{}
+	rows, err := db.Query(`SELECT path, COALESCE(icon_path, '') FROM instances`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, icon string
+		if err := rows.Scan(&name, &icon); err == nil && icon != "" {
+			out[name] = icon
+		}
+	}
+	return out
 }
 
 // unixTime converts the app's unix-seconds column. Zero means unknown.

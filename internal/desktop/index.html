@@ -6,352 +6,468 @@
 <title>Pack Share</title>
 <style>
 :root {
-  --bg: #f6f7f9;
-  --card: #ffffff;
-  --ink: #1d2330;
-  --muted: #5d6679;
-  --line: #dfe3ea;
-  --accent: #2f6fdc;
-  --accent-ink: #ffffff;
-  --good: #1e8a4c;
-  --good-bg: #e2f5ea;
-  --busy: #2f6fdc;
-  --busy-bg: #e3ecfb;
-  --wait: #9a6100;
-  --wait-bg: #fdf0d5;
-  --todo: #7a4fc2;
-  --todo-bg: #efe7fb;
-  --bad: #b42318;
-  --bad-bg: #fde4e1;
-  --idle: #5d6679;
-  --idle-bg: #eceef2;
-  --field: #ffffff;
-  --scrim: rgba(10, 12, 18, .35);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #15181f;
-    --card: #1e232d;
-    --ink: #e8ebf1;
-    --muted: #9aa3b5;
-    --line: #2f3643;
-    --accent: #6d9cf0;
-    --accent-ink: #10131a;
-    --good: #5fd08c;
-    --good-bg: #1d3b2b;
-    --busy: #8ab4f8;
-    --busy-bg: #1f2e47;
-    --wait: #f2c46d;
-    --wait-bg: #3d3420;
-    --todo: #c3a5f3;
-    --todo-bg: #33284a;
-    --bad: #ff8a80;
-    --bad-bg: #4a2321;
-    --idle: #9aa3b5;
-    --idle-bg: #2a303b;
-    --field: #161a22;
-    --scrim: rgba(0, 0, 0, .55);
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #15181f;
-  --card: #1e232d;
-  --ink: #e8ebf1;
-  --muted: #9aa3b5;
-  --line: #2f3643;
-  --accent: #6d9cf0;
-  --accent-ink: #10131a;
-  --good: #5fd08c;
-  --good-bg: #1d3b2b;
-  --busy: #8ab4f8;
-  --busy-bg: #1f2e47;
-  --wait: #f2c46d;
-  --wait-bg: #3d3420;
-  --todo: #c3a5f3;
-  --todo-bg: #33284a;
-  --bad: #ff8a80;
-  --bad-bg: #4a2321;
-  --idle: #9aa3b5;
-  --idle-bg: #2a303b;
-  --field: #161a22;
-  --scrim: rgba(0, 0, 0, .55);
+  color-scheme: dark;
+  --bg: #0c0f15;
+  --card: #161b26;
+  --card-hi: #1e2431;
+  --line: #262e3f;
+  --line-2: #323c52;
+  --ink: #eef1f7;
+  --muted: #9aa4b8;
+  --faint: #6b7489;
+  --accent: #6ea8ff;
+  --accent-ink: #0a1020;
+  --good: #4ade80;
+  --good-bg: rgba(74, 222, 128, .14);
+  --busy: #7cb7ff;
+  --busy-bg: rgba(124, 183, 255, .14);
+  --wait: #fbbf24;
+  --wait-bg: rgba(251, 191, 36, .14);
+  --todo: #c4a1ff;
+  --todo-bg: rgba(196, 161, 255, .14);
+  --bad: #ff7b72;
+  --bad-bg: rgba(255, 123, 114, .14);
+  --idle: #9aa4b8;
+  --idle-bg: rgba(154, 164, 184, .14);
+  --cf: #f5892b;
+  --mr: #1bd96a;
+  --field: #0f131b;
+  --scrim: rgba(4, 6, 10, .6);
 }
 * { box-sizing: border-box; }
+html, body { min-height: 100%; }
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(1100px 480px at 15% -12%, rgba(110, 168, 255, .13), transparent 62%),
+    radial-gradient(900px 420px at 100% -8%, rgba(27, 217, 106, .07), transparent 60%),
+    var(--bg);
   color: var(--ink);
-  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
-main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-h1 { font-size: 28px; margin: 0; }
-h2 { font-size: 20px; margin: 32px 0 6px; }
-h3.group-head { font-size: 17px; margin: 20px 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.lead { color: var(--muted); margin: 4px 0 14px; }
-.meta { color: var(--muted); font-size: 13px; line-height: 1.3; }
+button, input, select, textarea { font: inherit; }
+h1, h2, h3, h4, p { margin: 0; }
+.hidden { display: none !important; }
+
+/* ---- Top bar */
+.topbar {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 12px 14px; flex-wrap: wrap;
+  padding: 12px 16px;
+  background: rgba(12, 15, 21, .84);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+.logo {
+  width: 30px; height: 30px; border-radius: 9px; flex: none;
+  background: linear-gradient(135deg, #6ea8ff 0%, #1bd96a 100%);
+  display: grid; place-items: center; color: var(--accent-ink); font-size: 12px; font-weight: 900;
+}
+.conn {
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  font-size: 13px; font-weight: 600; padding: 4px 11px; border-radius: 999px;
+  background: var(--idle-bg); color: var(--idle);
+}
+.conn::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.conn.ok { color: var(--good); background: var(--good-bg); }
+.conn.warn { color: var(--wait); background: var(--wait-bg); }
+.conn.bad { color: var(--bad); background: var(--bad-bg); }
+.search { flex: 1 1 240px; max-width: 420px; margin-left: auto; position: relative; }
+.search input { padding-left: 34px; }
+.search::before {
+  content: ""; position: absolute; left: 12px; top: 50%; width: 12px; height: 12px;
+  margin-top: -8px; border: 2px solid var(--muted); border-radius: 50%; pointer-events: none;
+}
+.search::after {
+  content: ""; position: absolute; left: 22px; top: 50%; width: 6px; height: 2px;
+  margin-top: 4px; background: var(--muted); transform: rotate(45deg); pointer-events: none;
+}
+
+main { max-width: 1320px; margin: 0 auto; padding: 4px 16px 72px; }
+.banner {
+  margin: 14px 0 0; padding: 11px 14px; border-radius: 12px;
+  background: var(--bad-bg); color: var(--bad); font-size: 14px;
+}
+.sec-head {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap;
+  margin: 30px 0 14px;
+}
+.sec-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+h2.sec { font-size: 21px; font-weight: 750; letter-spacing: -.015em; }
+h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; margin: 22px 0 8px; color: var(--ink); }
+.lead { color: var(--muted); font-size: 14px; margin-top: 3px; }
+.count {
+  font-size: 12px; font-weight: 650; color: var(--muted);
+  background: var(--idle-bg); border-radius: 999px; padding: 1px 9px;
+}
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.filters label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.filters select { width: auto; padding: 6px 30px 6px 10px; border-radius: 10px; font-size: 13px; }
+.empty { color: var(--muted); font-size: 14px; padding: 10px 2px; }
+.meta { color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+
+/* ---- Inputs and buttons */
+input, select, textarea {
+  color: var(--ink); background: var(--field);
+  border: 1px solid var(--line-2); border-radius: 10px;
+  padding: 8px 12px; width: 100%; font-size: 14px;
+}
+input::placeholder, textarea::placeholder { color: var(--faint); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+label.field { display: block; font-size: 13px; color: var(--muted); }
+label.field > span { display: block; margin-bottom: 4px; }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 34px; font-weight: 650; font-size: 14px;
+  border: 0; border-radius: 10px; padding: 7px 14px; cursor: pointer;
+  background: var(--accent); color: var(--accent-ink);
+  transition: background .15s, transform .15s, opacity .15s;
+}
+button:hover { filter: brightness(1.08); }
+button:active { transform: translateY(1px); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; filter: none; }
+button.secondary { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+button.ghost { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-2); }
+button.quiet { background: transparent; color: var(--bad); box-shadow: inset 0 0 0 1px rgba(255, 123, 114, .55); }
+button.act { min-height: 32px; padding: 5px 12px; font-size: 13px; flex: none; }
+
+/* ---- Launcher badge */
+.lbadge {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  font-size: 12px; font-weight: 700; padding: 3px 9px 3px 7px; border-radius: 999px;
+  color: #fff; background: rgba(8, 10, 15, .6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.lbadge::before { content: ""; width: 8px; height: 8px; border-radius: 3px; background: var(--c); }
+.lbadge.curseforge { --c: var(--cf); }
+.lbadge.modrinth { --c: var(--mr); }
+.lbadge.plain { background: var(--idle-bg); color: var(--ink); backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* ---- Status pills */
 .badge {
-  display: inline-block;
-  border-radius: 999px;
-  padding: 2px 9px;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  flex: none;
+  display: inline-flex; align-items: center; white-space: nowrap; flex: none;
+  font-size: 12px; font-weight: 650; padding: 3px 10px; border-radius: 999px;
 }
+.badge.over { background: rgba(8, 10, 15, .62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .s-up-to-date { color: var(--good); background: var(--good-bg); }
 .s-updating, .s-busy { color: var(--busy); background: var(--busy-bg); }
 .s-waiting-for-game { color: var(--wait); background: var(--wait-bg); }
 .s-needs-modrinth-import { color: var(--todo); background: var(--todo-bg); }
 .s-not-installed { color: var(--idle); background: var(--idle-bg); }
 .s-error, .s-failed { color: var(--bad); background: var(--bad-bg); }
-.count {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  background: var(--idle-bg);
-  border-radius: 999px;
-  padding: 1px 9px;
-}
-.hint { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
-.grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
-.toolbar { display: grid; gap: 8px; margin: 10px 0 4px; }
-.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-label { font-size: 14px; color: var(--muted); display: block; }
-input, select, textarea {
-  font: inherit;
-  color: var(--ink);
-  background: var(--field);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 9px 12px;
-  width: 100%;
-}
-input:focus, select:focus, textarea:focus { outline: 3px solid var(--accent); outline-offset: 1px; }
-button {
-  font: inherit;
-  font-weight: 600;
-  border: 0;
-  border-radius: 10px;
-  padding: 9px 14px;
-  cursor: pointer;
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-button.quiet { background: transparent; color: var(--bad); border: 1px solid var(--bad); }
-button:disabled { opacity: 0.5; cursor: default; }
-.empty { color: var(--muted); padding: 12px 0; margin: 0; }
-.banner {
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin: 12px 0;
-  background: var(--bad-bg);
-  color: var(--bad);
-}
-.toast {
-  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
-  background: var(--ink); color: var(--bg);
-  padding: 10px 16px; border-radius: 10px; max-width: calc(100% - 32px);
-  box-shadow: 0 6px 20px rgba(0,0,0,.2); z-index: 30;
-}
-.hidden { display: none !important; }
+.badge.over.s-up-to-date { color: #7ff0a6; }
+.badge.over.s-updating { color: #9fcbff; }
+.badge.over.s-waiting-for-game { color: #ffd66b; }
+.badge.over.s-needs-modrinth-import { color: #d7beff; }
+.badge.over.s-not-installed { color: #c5ccdb; }
+.badge.over.s-error { color: #ffa29c; }
 
-/* Compact pack rows. */
+/* ---- Cover art: a real icon when the launcher has one, else a generated cover */
+.cover {
+  --h: 210;
+  position: relative; overflow: hidden; isolation: isolate;
+  background: linear-gradient(135deg, hsl(var(--h) 70% 50%) 0%, hsl(calc(var(--h) + 46) 62% 24%) 100%);
+}
+.cover::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(to top, rgba(6, 8, 12, .5), rgba(6, 8, 12, 0) 58%);
+}
+.cover .art { position: absolute; inset: 0; }
+.cover .motif { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .14; }
+.cover .motif rect { fill: #fff; }
+.cover .init {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-size: clamp(30px, 5.2vw, 50px); font-weight: 800; letter-spacing: -.03em; color: rgba(255, 255, 255, .95);
+  text-shadow: 0 3px 16px rgba(0, 0, 0, .35);
+}
+.cover .art-bg {
+  position: absolute; left: -10%; top: -10%; width: 120%; height: 120%; object-fit: cover;
+  filter: blur(16px) saturate(1.3); opacity: .6;
+}
+.cover .art-fg {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  max-width: 62%; max-height: 62%; width: auto; height: auto; border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .35); image-rendering: auto;
+}
+.cover > .lbadge, .cover > .badge { position: absolute; z-index: 2; }
+.cover > .lbadge { left: 10px; top: 10px; }
+.cover > .badge { left: 10px; bottom: 10px; }
+.cover.thumb { width: 40px; height: 40px; border-radius: 11px; flex: none; aspect-ratio: auto; }
+.cover.thumb .init { font-size: 15px; }
+.cover.thumb .art-fg { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: none; }
+.cover.thumb::after { display: none; }
+
+/* ---- Synced pack tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+@media (min-width: 640px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 18px; } }
+.tile {
+  --h: 210;
+  position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.tile:hover, .tile:focus-within {
+  transform: translateY(-3px); border-color: hsla(var(--h), 80%, 62%, .55);
+  box-shadow: 0 14px 34px -10px hsla(var(--h), 85%, 55%, .45), 0 0 0 1px hsla(var(--h), 85%, 62%, .25);
+}
+.tile-open {
+  display: block; width: 100%; min-height: 0; padding: 0; border-radius: 16px; text-align: left;
+  background: none; color: inherit; font-weight: inherit; box-shadow: none;
+}
+.tile-open:hover { filter: none; }
+.tile-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.tile .cover { aspect-ratio: 16 / 10; border-radius: 16px 16px 0 0; }
+.tbody { padding: 11px 13px 13px; }
+.tname { font-size: 15px; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tmeta { margin-top: 3px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tfoot { margin-top: 7px; font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tfoot.here { color: var(--good); }
+.tmenu {
+  position: absolute; top: 8px; right: 8px; z-index: 3; width: 32px; min-height: 32px; padding: 0;
+  border-radius: 10px; background: rgba(8, 10, 15, .62); color: #fff; font-size: 18px; line-height: 1;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  box-shadow: none;
+}
+.tmenu:hover { background: rgba(8, 10, 15, .8); }
+.menu {
+  position: absolute; top: 46px; right: 8px; z-index: 12; min-width: 210px; padding: 6px;
+  background: var(--card-hi); border: 1px solid var(--line-2); border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
+}
+.menu button {
+  display: flex; width: 100%; justify-content: flex-start; min-height: 36px;
+  background: none; color: var(--ink); font-weight: 550; font-size: 14px; padding: 7px 10px; border-radius: 8px; box-shadow: none;
+}
+.menu button:hover, .menu button:focus-visible { background: rgba(110, 168, 255, .14); filter: none; }
+.menu button.danger { color: var(--bad); }
+
+/* ---- Compact rows (this PC, other PCs) */
 .list {
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--card);
-  overflow: hidden;
-  margin-top: 8px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden;
 }
 .pitem + .pitem { border-top: 1px solid var(--line); }
-.prow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 10px 4px 12px; }
+.prow { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px 8px 10px; }
 .pmain { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 button.pname {
-  background: none;
-  color: var(--ink);
-  padding: 0;
-  border-radius: 6px;
-  font-size: 15px;
-  font-weight: 650;
-  text-align: left;
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: none; color: var(--ink); padding: 0; min-height: 0; border-radius: 6px;
+  font-size: 15px; font-weight: 650; text-align: left; display: block; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: none;
 }
-button.pname:hover { text-decoration: underline; }
-button.act { padding: 6px 12px; font-size: 14px; flex: none; }
+button.pname:hover { filter: none; color: var(--accent); }
+.pactions { display: flex; gap: 6px; align-items: center; flex: none; }
 .pmeta { overflow-wrap: anywhere; }
-.ppanel { padding: 10px 12px 12px; border-top: 1px dashed var(--line); background: var(--bg); }
-.ppanel .note-label { margin: 0; }
-.ppanel.confirm { background: var(--wait-bg); border-top: 1px solid var(--wait); }
-.ppanel.confirm p { margin: 0; color: var(--ink); font-size: 14px; }
-.extra { margin-top: 8px; }
-.grid.two { grid-template-columns: 1fr; }
-@media (min-width: 640px) { .grid.two { grid-template-columns: 1fr 1fr; } }
-.dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--good); }
-.dot.off { background: transparent; border: 2px solid var(--muted); width: 8px; height: 8px; }
-.tag {
-  font-size: 12px; font-weight: 600; color: var(--idle);
-  background: var(--idle-bg); border-radius: 6px; padding: 0 6px; margin-left: 6px;
-}
-.bad-text { color: var(--bad); }
+.lbadge.small { font-size: 11px; padding: 1px 8px 1px 6px; }
 
-/* Other PCs: one collapsible group per PC. */
-.pc-group { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+/* ---- Other PCs */
+.pc-group { margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
 button.pc-head {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  width: 100%; background: none; color: var(--ink); text-align: left;
-  padding: 10px 12px; border-radius: 0; min-height: 44px;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; width: 100%;
+  background: none; color: var(--ink); text-align: left; padding: 12px 14px; min-height: 52px; border-radius: 0; box-shadow: none;
 }
-button.pc-head:hover { background: var(--idle-bg); }
-.pc-name { font-size: 16px; font-weight: 650; }
-.chev { color: var(--muted); width: 12px; display: inline-block; transition: transform .12s; }
+button.pc-head:hover { background: rgba(255, 255, 255, .025); filter: none; }
+.pc-name { font-size: 15px; font-weight: 700; }
+.dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px var(--good-bg); }
+.dot.off { background: transparent; box-shadow: inset 0 0 0 2px var(--faint); }
+.chev { color: var(--muted); width: 12px; display: inline-block; transition: transform .15s; font-size: 12px; }
 .pc-head[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .pc-body { padding: 0 12px 12px; border-top: 1px solid var(--line); }
-.sub-head { font-size: 14px; margin: 12px 0 0; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.pc-body h4 { font-size: 13px; color: var(--muted); font-weight: 650; margin: 12px 2px 6px; display: flex; gap: 8px; align-items: center; }
+.pc-body .list { border-radius: 12px; }
 
-/* Details: a right-side drawer, or a full-screen sheet on narrow screens. */
-.scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 20; }
-.drawer {
-  position: fixed; top: 0; right: 0; bottom: 0;
-  width: min(560px, 100%);
-  background: var(--card); color: var(--ink);
-  border-left: 1px solid var(--line);
-  box-shadow: -8px 0 24px rgba(0,0,0,.2);
-  overflow-y: auto;
-  padding: 16px 18px 40px;
-  z-index: 21;
+/* ---- Sheet: publish, share and confirm */
+dialog.sheet {
+  padding: 0; border: 1px solid var(--line-2); border-radius: 18px; background: var(--card-hi); color: var(--ink);
+  width: min(460px, calc(100% - 32px)); max-height: calc(100% - 32px); box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
 }
+dialog.sheet::backdrop { background: var(--scrim); }
+dialog.sheet[open] { animation: sheet-in .18s ease-out; }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+.sheet-form { display: flex; flex-direction: column; gap: 14px; padding: 20px 20px 18px; }
+.sheet-form h2 { font-size: 18px; font-weight: 750; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.sheet-lead { color: var(--muted); font-size: 14px; }
+.sheet-fields { display: flex; flex-direction: column; gap: 12px; }
+.sheet-fields.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sheet-error { color: var(--bad); font-size: 14px; }
+.sheet-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* ---- Details drawer */
+.scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 20; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 21;
+  width: min(560px, 100%); background: var(--card); color: var(--ink);
+  border-left: 1px solid var(--line-2); box-shadow: -18px 0 50px rgba(0, 0, 0, .45);
+  overflow-y: auto; padding: 16px 18px 48px;
+  animation: drawer-in .2s ease-out;
+}
+@keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .drawer:focus { outline: none; }
-.dhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.dhead h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
-.dhead h2:focus { outline: none; }
-.dclose { background: transparent; color: var(--ink); border: 1px solid var(--line); padding: 4px 10px; font-size: 16px; line-height: 1; flex: none; }
-.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 12px 0 0; font-size: 14px; }
+.dhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.dhead h2 { font-size: 13px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.dclose { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); min-height: 32px; width: 32px; padding: 0; font-size: 15px; }
+.hero { display: flex; gap: 16px; align-items: center; margin: 8px 0 4px; }
+.hero .cover { width: 112px; height: 112px; border-radius: 22px; flex: none; }
+.hero .cover .init { font-size: 34px; }
+.hero .cover .art-fg { max-width: 72%; max-height: 72%; }
+.hero-text { min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.hero-name { font-size: 22px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
+.hero-sub { font-size: 14px; color: var(--muted); }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 16px 0 0; font-size: 14px; background: var(--bg); border-radius: 14px; padding: 12px 14px; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
-.dsec { margin-top: 18px; }
-.dsec > summary, .dsec h3 { font-size: 16px; font-weight: 650; margin: 0; cursor: pointer; }
+.dsec { margin-top: 20px; }
+.dsec > summary, .dsec h3 { font-size: 15px; font-weight: 700; margin: 0; cursor: pointer; }
 .dsec h3 { cursor: default; }
 .dlist { list-style: none; margin: 8px 0 0; padding: 0; }
-.dlist li { padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.dlist li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .dlist li:last-child { border-bottom: 0; }
 .dlist .sub { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.mod-search { margin-top: 8px; }
-.note-box { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--wait-bg); color: var(--ink); font-size: 14px; }
+.tag { font-size: 12px; font-weight: 650; color: var(--idle); background: var(--idle-bg); border-radius: 6px; padding: 1px 7px; margin-left: 6px; }
+.tag.bad-text { color: var(--bad); background: var(--bad-bg); }
+.mod-search { margin-top: 10px; }
+.note-box { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--wait-bg); color: var(--ink); font-size: 14px; }
 .note-box.bad { background: var(--bad-bg); color: var(--bad); }
 .loading { color: var(--muted); padding: 24px 0; }
 
+/* ---- Toast */
+.toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 40;
+  background: #eef1f7; color: #0c0f15; font-weight: 550;
+  padding: 10px 16px; border-radius: 12px; max-width: calc(100% - 32px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+}
+
 @media (max-width: 639px) {
-  .drawer { left: 0; width: 100%; border-left: 0; padding: 14px 16px 40px; }
-  .pname-wrap { min-width: 0; }
+  .topbar { padding: 10px 16px; }
+  .search { order: 3; flex-basis: 100%; max-width: none; margin-left: 0; }
+  .brand { font-size: 17px; }
+  .sec-head { margin-top: 26px; }
+  .drawer { left: 0; width: 100%; border-left: 0; padding: 14px 16px 48px; }
+  .hero .cover { width: 92px; height: 92px; border-radius: 18px; }
+  .hero-name { font-size: 19px; }
+  .sheet-fields.two { grid-template-columns: 1fr; }
+  .tbody { padding: 10px 11px 12px; }
+  .tmenu { width: 30px; min-height: 30px; top: 6px; right: 6px; }
+  .menu { right: 6px; top: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .tile:hover, .tile:focus-within { transform: none; }
 }
 </style>
 </head>
 <body>
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true">PS</span><span>Pack Share</span></div>
+  <span class="conn" id="conn" role="status" aria-live="polite">Connecting…</span>
+  <div class="search">
+    <input type="search" id="q" placeholder="Search packs (press /)" aria-label="Search packs">
+  </div>
+  <button class="secondary" id="check-now" type="button">Check now</button>
+</header>
+
 <main>
-  <header>
-    <h1>Pack Share</h1>
-    <button class="secondary" id="check-now" type="button">Check now</button>
-  </header>
-  <p class="lead" id="server-line">Connecting to your home server…</p>
-  <div id="banner" class="banner hidden"></div>
+  <div id="banner" class="banner hidden" role="alert"></div>
 
-  <h2>Shared packs</h2>
-  <p class="lead">Packs your family has shared. They update on this PC by themselves when Minecraft is closed.</p>
-  <div class="toolbar">
-    <input type="search" id="shared-search" placeholder="Search shared packs" aria-label="Search shared packs">
-    <div class="filters">
-      <label>Sort
-        <select id="shared-sort">
-          <option value="name">Name (A–Z)</option>
-          <option value="published">Recently published</option>
-        </select>
-      </label>
-      <label>Launcher
-        <select id="shared-launcher">
-          <option value="all">All</option>
-          <option value="curseforge">CurseForge</option>
-          <option value="modrinth">Modrinth</option>
-        </select>
-      </label>
-      <label>Status
-        <select id="shared-status">
-          <option value="all">All</option>
-          <option value="up-to-date">Up to date</option>
-          <option value="attention">Needs attention</option>
-        </select>
-      </label>
+  <section aria-labelledby="synced-title">
+    <div class="sec-head">
+      <div>
+        <div class="sec-title"><h2 class="sec" id="synced-title">Synced packs</h2><span class="count" id="synced-count">0</span></div>
+        <p class="lead">Shared by your family. They update on this PC by themselves when Minecraft is closed.</p>
+      </div>
+      <div class="filters">
+        <label>Sort
+          <select id="synced-sort">
+            <option value="name">Name (A–Z)</option>
+            <option value="published">Recently published</option>
+          </select>
+        </label>
+        <label>Launcher
+          <select id="synced-launcher">
+            <option value="all">All</option>
+            <option value="curseforge">CurseForge</option>
+            <option value="modrinth">Modrinth</option>
+          </select>
+        </label>
+        <label>Status
+          <select id="synced-status">
+            <option value="all">All</option>
+            <option value="up-to-date">Up to date</option>
+            <option value="attention">Needs attention</option>
+          </select>
+        </label>
+      </div>
     </div>
-  </div>
-  <div class="list" id="packs"></div>
-  <p class="empty hidden" id="packs-empty"></p>
-
-  <h2>Your packs on this PC</h2>
-  <p class="lead" id="publish-help">Write a short note about what changed, then press Publish to share it with everyone.</p>
-  <div class="toolbar">
-    <input type="search" id="local-search" placeholder="Search your packs" aria-label="Search your packs">
-    <div class="filters">
-      <label>Sort
-        <select id="local-sort">
-          <option value="played">Last played</option>
-          <option value="name">Name (A–Z)</option>
-          <option value="modified">Recently modified</option>
-        </select>
-      </label>
-      <label>Launcher
-        <select id="local-launcher">
-          <option value="all">All</option>
-          <option value="curseforge">CurseForge</option>
-          <option value="modrinth">Modrinth</option>
-        </select>
-      </label>
-      <label>Shared
-        <select id="local-shared">
-          <option value="all">All</option>
-          <option value="shared">Shared</option>
-          <option value="not-shared">Not shared</option>
-        </select>
-      </label>
-    </div>
-  </div>
-  <section class="group" id="group-curseforge">
-    <h3 class="group-head">CurseForge <span class="count" data-count>0</span></h3>
-    <p class="empty hidden" data-empty></p>
-    <div class="list" data-rows></div>
-  </section>
-  <section class="group" id="group-modrinth">
-    <h3 class="group-head">Modrinth <span class="count" data-count>0</span></h3>
-    <p class="empty hidden" data-empty></p>
-    <div class="list" data-rows></div>
+    <div class="tiles" id="tiles"></div>
+    <p class="empty hidden" id="tiles-empty"></p>
   </section>
 
-  <h2>Packs on other PCs</h2>
-  <p class="lead">Each PC is collapsed until you open it. Share one to publish it for everyone; the PC that has it does the publishing. The search and launcher filter above apply here too.</p>
-  <div class="toolbar">
-    <div class="filters">
-      <label>Sort
-        <select id="remote-sort">
-          <option value="played">Last played</option>
-          <option value="name">Name (A–Z)</option>
-        </select>
-      </label>
+  <section aria-labelledby="other-title">
+    <div class="sec-head">
+      <div>
+        <div class="sec-title"><h2 class="sec" id="other-title">All other packs</h2></div>
+        <p class="lead" id="publish-help">Packs on this PC that are not synced, and packs on your other PCs.</p>
+      </div>
+      <div class="filters">
+        <label>Sort
+          <select id="local-sort">
+            <option value="played">Last played</option>
+            <option value="name">Name (A–Z)</option>
+            <option value="modified">Recently modified</option>
+          </select>
+        </label>
+        <label>Launcher
+          <select id="local-launcher">
+            <option value="all">All</option>
+            <option value="curseforge">CurseForge</option>
+            <option value="modrinth">Modrinth</option>
+          </select>
+        </label>
+        <label>Shared
+          <select id="local-shared">
+            <option value="all">All</option>
+            <option value="shared">Shared</option>
+            <option value="not-shared">Not shared</option>
+          </select>
+        </label>
+      </div>
     </div>
-  </div>
-  <p class="empty hidden" id="remote-empty"></p>
-  <div id="remote-pcs"></div>
+
+    <h3 class="sub">This PC</h3>
+    <section class="group" id="group-curseforge">
+      <div class="sec-title" style="margin:0 0 8px"><span class="lbadge curseforge small">CurseForge</span> <span class="count" data-count>0</span></div>
+      <p class="empty hidden" data-empty></p>
+      <div class="list" data-rows></div>
+    </section>
+    <section class="group" id="group-modrinth">
+      <div class="sec-title" style="margin:14px 0 8px"><span class="lbadge modrinth small">Modrinth</span> <span class="count" data-count>0</span></div>
+      <p class="empty hidden" data-empty></p>
+      <div class="list" data-rows></div>
+    </section>
+
+    <h3 class="sub" style="margin-top:28px">On other PCs</h3>
+    <p class="empty hidden" id="remote-empty"></p>
+    <div id="remote-pcs"></div>
+  </section>
 </main>
+
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
+  <form class="sheet-form" id="sheet-form" method="dialog">
+    <h2 id="sheet-title">Pack Share</h2>
+    <p class="sheet-lead" id="sheet-lead"></p>
+    <div class="sheet-fields" id="sheet-fields"></div>
+    <p class="sheet-error hidden" id="sheet-error" role="alert"></p>
+    <div class="sheet-actions">
+      <button type="button" class="ghost" id="sheet-cancel">Cancel</button>
+      <button type="submit" id="sheet-ok">OK</button>
+    </div>
+  </form>
+</dialog>
 
 <div id="scrim" class="scrim hidden"></div>
 <aside id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="d-title" tabindex="-1">
   <div class="dhead">
-    <h2 id="d-title" tabindex="-1">Pack details</h2>
+    <h2 id="d-title">Pack details</h2>
     <button type="button" class="dclose" id="d-close" aria-label="Close details">✕</button>
   </div>
   <div id="d-body"></div>
@@ -365,7 +481,7 @@ button.pc-head:hover { background: var(--idle-bg); }
   var STATUS_TEXT = {
     "up-to-date": "Up to date",
     "updating": "Updating…",
-    "waiting-for-game": "Waiting…",
+    "waiting-for-game": "Waiting for game",
     "needs-modrinth-import": "Needs import",
     "not-installed": "Not on this PC",
     "error": "Problem"
@@ -378,19 +494,22 @@ button.pc-head:hover { background: var(--idle-bg); }
   var LABEL = { curseforge: "CurseForge", modrinth: "Modrinth" };
   var APP_NAME = { curseforge: "CurseForge App", modrinth: "Modrinth App" };
   var PREF_KEYS = {
-    local: { key: "packshare.localView", fields: [["sort", "local-sort", "played"], ["launcher", "local-launcher", "all"], ["shared", "local-shared", "all"]] },
-    shared: { key: "packshare.sharedView", fields: [["sort", "shared-sort", "name"], ["launcher", "shared-launcher", "all"], ["status", "shared-status", "all"]] },
-    remote: { key: "packshare.remoteView", fields: [["sort", "remote-sort", "played"]] }
+    synced: { key: "packshare.v2.synced", fields: [["sort", "synced-sort", "name"], ["launcher", "synced-launcher", "all"], ["status", "synced-status", "all"]] },
+    local: { key: "packshare.v2.local", fields: [["sort", "local-sort", "played"], ["launcher", "local-launcher", "all"], ["shared", "local-shared", "all"]] }
   };
   var OPEN_KEY = "packshare.openPCs";
 
-  var sharedRows = new Map();
+  var tileRows = new Map();
   var groupRows = { curseforge: new Map(), modrinth: new Map() };
   var remoteRows = new Map(); // pc_id -> one PC's group, with its per-launcher lists
   var lastState = null;
   var canPublish = false;
+  var failedIcons = {};
+  var openMenu = null;
 
   // ---- Small helpers
+
+  function $(id) { return document.getElementById(id); }
 
   function el(tag, props, children) {
     var node = document.createElement(tag);
@@ -421,7 +540,7 @@ button.pc-head:hover { background: var(--idle-bg); }
 
   var toastTimer = null;
   function toast(msg) {
-    var t = document.getElementById("toast");
+    var t = $("toast");
     t.textContent = msg;
     t.classList.remove("hidden");
     clearTimeout(toastTimer);
@@ -457,7 +576,7 @@ button.pc-head:hover { background: var(--idle-bg); }
   }
 
   function playedText(s) {
-    return time(s) ? "Last played " + ago(s) : "Never played";
+    return time(s) ? "Played " + ago(s) : "Never played";
   }
 
   function mods(n) {
@@ -475,6 +594,93 @@ button.pc-head:hover { background: var(--idle-bg); }
     return t ? new Date(t).toLocaleDateString() : "";
   }
 
+  function iconURL(instance) {
+    return "/api/icon?instance=" + encodeURIComponent(instance);
+  }
+
+  // ---- Generated cover art: a gradient from a hash of the name, initials, and a pixel motif.
+
+  function hash(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function initials(name) {
+    var words = String(name || "").trim().split(/[\s\-_.]+/).filter(Boolean);
+    var out = "";
+    if (words.length > 1) out = words[0].charAt(0) + words[1].charAt(0);
+    else if (words.length === 1) out = words[0].slice(0, 2);
+    return out.toUpperCase() || "?";
+  }
+
+  // motif draws a symmetric 5x5 block pattern (a pixel-art sprite) from a seed.
+  function motif(seed) {
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("class", "motif");
+    svg.setAttribute("viewBox", "0 0 5 5");
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    function cell(x, y) {
+      var r = document.createElementNS(ns, "rect");
+      r.setAttribute("x", x);
+      r.setAttribute("y", y);
+      r.setAttribute("width", 1);
+      r.setAttribute("height", 1);
+      svg.appendChild(r);
+    }
+    var s = seed || 1;
+    for (var y = 0; y < 5; y++) {
+      for (var x = 0; x < 3; x++) {
+        s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+        if ((s >>> 16) & 1) {
+          cell(x, y);
+          if (x < 2) cell(4 - x, y);
+        }
+      }
+    }
+    return svg;
+  }
+
+  // paintArt fills a cover with the launcher's icon when there is one, else with
+  // the generated art. It does nothing when the picture is already showing.
+  function paintArt(cover, name, src) {
+    if (src && failedIcons[src]) src = "";
+    cover.style.setProperty("--h", String(hash(name) % 360));
+    var key = (src || "") + "\n" + name;
+    if (cover.getAttribute("data-key") === key) return;
+    cover.setAttribute("data-key", key);
+    var art = el("div", { class: "art" });
+    if (src) {
+      var bg = el("img", { class: "art-bg", alt: "", src: src });
+      var fg = el("img", { class: "art-fg", alt: "", src: src });
+      var onFail = function () {
+        failedIcons[src] = true;
+        cover.setAttribute("data-key", "");
+        paintArt(cover, name, "");
+      };
+      bg.addEventListener("error", onFail);
+      fg.addEventListener("error", onFail);
+      art.appendChild(bg);
+      art.appendChild(fg);
+    } else {
+      art.appendChild(motif(hash(name)));
+      art.appendChild(el("span", { class: "init", text: initials(name) }));
+    }
+    var old = cover.querySelector(":scope > .art");
+    if (old) old.replaceWith(art);
+    else cover.insertBefore(art, cover.firstChild);
+  }
+
+  function makeCover(extraClass) {
+    return el("div", { class: "cover" + (extraClass ? " " + extraClass : "") });
+  }
+
   // ---- Stored view settings (sort and filters). Storage can be blocked, so every access is guarded.
 
   function readView(section) {
@@ -487,7 +693,7 @@ button.pc-head:hover { background: var(--idle-bg); }
       saved = {};
     }
     cfg.fields.forEach(function (f) {
-      var select = document.getElementById(f[1]);
+      var select = $(f[1]);
       var v = typeof saved[f[0]] === "string" ? saved[f[0]] : f[2];
       var ok = Array.prototype.some.call(select.options, function (o) { return o.value === v; });
       select.value = ok ? v : f[2];
@@ -497,7 +703,7 @@ button.pc-head:hover { background: var(--idle-bg); }
   function writeView(section) {
     var cfg = PREF_KEYS[section];
     var out = {};
-    cfg.fields.forEach(function (f) { out[f[0]] = document.getElementById(f[1]).value; });
+    cfg.fields.forEach(function (f) { out[f[0]] = $(f[1]).value; });
     try {
       window.localStorage.setItem(cfg.key, JSON.stringify(out));
     } catch (e) {
@@ -523,8 +729,8 @@ button.pc-head:hover { background: var(--idle-bg); }
     }
   }
 
-  function val(id) { return document.getElementById(id).value; }
-  function query(section) { return document.getElementById(section + "-search").value.trim().toLowerCase(); }
+  function val(id) { return $(id).value; }
+  function query() { return $("q").value.trim().toLowerCase(); }
   function contains(text, q) { return !q || String(text || "").toLowerCase().indexOf(q) !== -1; }
 
   // ---- Keep focus and caret through a re-render, so a poll never drops what the user is typing.
@@ -544,7 +750,7 @@ button.pc-head:hover { background: var(--idle-bg); }
   }
 
   // reconcile keeps one persistent row per key. Rows are updated in place, and
-  // moved only when the sort order changes, so inputs keep their text and focus.
+  // moved only when the sort order changes, so buttons and focus survive a poll.
   function reconcile(container, rows, entries, make, update) {
     var keep = new Set();
     var ordered = [];
@@ -561,6 +767,7 @@ button.pc-head:hover { background: var(--idle-bg); }
     });
     rows.forEach(function (row, key) {
       if (!keep.has(key)) {
+        if (openMenu === row) closeMenu();
         row.card.remove();
         rows.delete(key);
       }
@@ -587,117 +794,130 @@ button.pc-head:hover { background: var(--idle-bg); }
     });
   }
 
-  // ---- A pack row: name (opens details), meta, status badge, one action, and an inline panel.
-  // The note and unshare panels stay in the row, so a poll never closes them.
+  // ---- Overflow menus on tiles: one open at a time, closed by Esc or a click elsewhere.
 
-  function buildRow() {
-    var nameBtn = el("button", { type: "button", class: "pname" });
-    var meta = el("div", { class: "meta pmeta" });
-    var badge = el("span", { class: "badge" });
-    var act = el("button", { type: "button", class: "secondary act" });
-    var line = el("div", { class: "prow" }, [el("div", { class: "pmain" }, [nameBtn, meta]), badge, act]);
+  function closeMenu() {
+    if (!openMenu) return;
+    openMenu.menu.classList.add("hidden");
+    openMenu.menuBtn.setAttribute("aria-expanded", "false");
+    openMenu = null;
+  }
 
-    // Note panel: a note, and for a Modrinth pack with no known version, the version fields.
-    var noteInput = el("input", { type: "text", maxlength: "300", placeholder: "What changed? (for example: added Create)", "aria-label": "Note" });
-    var mcInput = el("input", { type: "text", placeholder: "1.21.1", "aria-label": "Minecraft version" });
-    var loaderSel = el("select", { "aria-label": "Loader" }, LOADERS.map(function (l) { return el("option", { value: l, text: l }); }));
-    var loaderVer = el("input", { type: "text", placeholder: "0.16.9", "aria-label": "Loader version" });
-    var extra = el("div", { class: "grid two extra hidden" }, [
-      el("label", null, [el("span", { text: "Minecraft version" }), mcInput]),
-      el("label", null, [el("span", { text: "Loader" }), loaderSel]),
-      el("label", null, [el("span", { text: "Loader version" }), loaderVer])
+  function toggleMenu(row) {
+    if (openMenu === row) { closeMenu(); return; }
+    closeMenu();
+    openMenu = row;
+    row.menu.classList.remove("hidden");
+    row.menuBtn.setAttribute("aria-expanded", "true");
+    var first = row.menu.querySelector("button:not([disabled])");
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  document.addEventListener("click", function (e) {
+    if (!openMenu) return;
+    if (openMenu.card.contains(e.target)) return;
+    closeMenu();
+  });
+
+  // ---- Synced pack tiles
+
+  function buildTile() {
+    var cover = makeCover();
+    var lb = el("span", { class: "lbadge" });
+    var st = el("span", { class: "badge over" });
+    cover.appendChild(lb);
+    cover.appendChild(st);
+    var name = el("h3", { class: "tname" });
+    var meta = el("p", { class: "tmeta" });
+    var foot = el("p", { class: "tfoot" });
+    var open = el("button", { type: "button", class: "tile-open" }, [
+      cover,
+      el("div", { class: "tbody" }, [name, meta, foot])
     ]);
-    var confirmBtn = el("button", { type: "button", text: "Confirm" });
-    var cancelBtn = el("button", { type: "button", class: "secondary", text: "Cancel" });
-    var stopLink = el("button", { type: "button", class: "quiet hidden", text: "Stop sharing…" });
-    var notePanel = el("div", { class: "ppanel hidden" }, [
-      el("label", { class: "note-label" }, [el("span", { text: "Note" }), noteInput]),
-      extra,
-      el("div", { class: "actions" }, [confirmBtn, cancelBtn, stopLink])
-    ]);
-
-    // Unshare panel: the in-page confirmation (no browser dialogs).
-    var question = el("p", {});
-    var yes = el("button", { type: "button", class: "quiet", text: "Yes, stop sharing" });
-    var no = el("button", { type: "button", class: "secondary", text: "Cancel" });
-    var unsharePanel = el("div", { class: "ppanel confirm hidden" }, [question, el("div", { class: "actions" }, [yes, no])]);
-
-    var card = el("div", { class: "pitem" }, [line, notePanel, unsharePanel]);
-    var row = {
-      card: card, nameBtn: nameBtn, meta: meta, badge: badge, act: act,
-      notePanel: notePanel, unsharePanel: unsharePanel, noteInput: noteInput, mcInput: mcInput,
-      loaderSel: loaderSel, loaderVer: loaderVer, extra: extra, confirmBtn: confirmBtn,
-      stopLink: stopLink, question: question, open: null, actKind: "", detailQuery: "",
-      onConfirm: null, onUnshare: null, sending: false
-    };
-
-    nameBtn.addEventListener("click", function () { openDetails(row.detailQuery); });
-    act.addEventListener("click", function () {
-      if (row.actKind === "show") {
-        api("/api/reveal", { path: row.importPath }).catch(function (e) { toast(e.message); });
-      } else if (row.actKind === "unshare") {
-        setOpen(row, row.open === "unshare" ? null : "unshare");
-      } else if (row.actKind === "publish" || row.actKind === "share") {
-        setOpen(row, row.open === "note" ? null : "note");
-      }
+    var menuBtn = el("button", {
+      type: "button", class: "tmenu hidden", "aria-label": "More actions", "aria-haspopup": "true",
+      "aria-expanded": "false", title: "More actions", text: "⋯"
     });
-    cancelBtn.addEventListener("click", function () { setOpen(row, null); });
-    no.addEventListener("click", function () { setOpen(row, null); });
-    stopLink.addEventListener("click", function () { setOpen(row, "unshare"); });
-    confirmBtn.addEventListener("click", function () { if (row.onConfirm) row.onConfirm(row); });
-    yes.addEventListener("click", function () { if (row.onUnshare) row.onUnshare(row); });
+    var publishItem = el("button", { type: "button", role: "menuitem", text: "Publish new version…" });
+    var showItem = el("button", { type: "button", role: "menuitem", text: "Show import file" });
+    var stopItem = el("button", { type: "button", role: "menuitem", class: "danger", text: "Stop sharing…" });
+    var menu = el("div", { class: "menu hidden", role: "menu" }, [publishItem, showItem, stopItem]);
+    var card = el("article", { class: "tile" }, [open, menuBtn, menu]);
+    var row = {
+      card: card, cover: cover, lb: lb, st: st, name: name, meta: meta, foot: foot, open: open,
+      menuBtn: menuBtn, menu: menu, publishItem: publishItem, showItem: showItem, stopItem: stopItem,
+      detailQuery: "", artName: "", artSrc: "", local: null, packId: "", importPath: "", packName: ""
+    };
+    open.addEventListener("click", function () { openDetails(row.detailQuery, row.artName, row.artSrc); });
+    menuBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      toggleMenu(row);
+    });
+    publishItem.addEventListener("click", function () { closeMenu(); if (row.local) openPublish(row.local); });
+    showItem.addEventListener("click", function () { closeMenu(); revealImport(row.importPath); });
+    stopItem.addEventListener("click", function () { closeMenu(); confirmUnshare(row.packId, row.packName); });
+    menu.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { e.preventDefault(); var b = row.menuBtn; closeMenu(); b.focus(); }
+    });
     return row;
   }
 
-  function setOpen(row, mode) {
-    row.open = mode;
-    row.notePanel.classList.toggle("hidden", mode !== "note");
-    row.unsharePanel.classList.toggle("hidden", mode !== "unshare");
-    row.act.setAttribute("aria-expanded", mode ? "true" : "false");
-  }
-
-  // setAction shows the row's one action button, or hides it when kind is "".
-  function setAction(row, kind, label) {
-    row.actKind = kind;
-    row.act.textContent = label;
-    row.act.classList.toggle("hidden", !kind);
-    row.act.disabled = row.sending;
-    if (!kind && row.open === "note") setOpen(row, null);
-  }
-
-  // ---- Shared packs
-
-  function buildSharedRow(p) { return buildRow(p); }
-
-  function updateSharedRow(row, p) {
-    row.detailQuery = "?pack_id=" + encodeURIComponent(p.pack_id);
-    row.nameBtn.textContent = p.name;
-    var parts = ["Shared by " + (p.published_by || "someone"), launcherName(p.launcher)];
-    if (p.minecraft) parts.push("Minecraft " + p.minecraft);
-    parts.push("v" + p.version);
-    if (p.status === "error" && p.message) parts.push(p.message);
-    row.meta.textContent = parts.join(" · ");
-    row.nameBtn.title = p.note ? "What changed: " + p.note : "";
-    row.badge.className = "badge s-" + p.status;
-    row.badge.textContent = STATUS_TEXT[p.status] || p.status;
-
-    row.importPath = p.import_path || "";
-    if (p.status === "needs-modrinth-import" && row.importPath) {
-      setAction(row, "show", "Show file");
-    } else if (canPublish) {
-      setAction(row, "unshare", "Unshare");
-    } else {
-      setAction(row, "", "");
+  function updateTile(row, p) {
+    var local = null;
+    if (lastState) {
+      lastState.local.some(function (inst) {
+        if (inst.pack_id === p.pack_id) { local = inst; return true; }
+        return false;
+      });
     }
-    row.question.textContent = "Stop sharing " + p.name + "? Other PCs keep their copy but stop getting updates.";
-    row.onUnshare = function (r) { unshare(r, p.pack_id, p.name); };
+    row.local = local;
+    row.packId = p.pack_id;
+    row.packName = p.name;
+    row.importPath = p.import_path || "";
+    row.detailQuery = "?pack_id=" + encodeURIComponent(p.pack_id);
+    row.artName = p.name;
+    row.artSrc = local && local.icon ? iconURL(local.instance) : "";
+    row.card.style.setProperty("--h", String(hash(p.name) % 360));
+    paintArt(row.cover, p.name, row.artSrc);
+
+    row.lb.className = "lbadge " + p.launcher;
+    row.lb.textContent = launcherName(p.launcher);
+    row.st.className = "badge over s-" + p.status;
+    row.st.textContent = STATUS_TEXT[p.status] || p.status;
+    row.st.title = p.message || "";
+
+    row.name.textContent = p.name;
+    row.open.setAttribute("aria-label", p.name + ", " + (STATUS_TEXT[p.status] || p.status));
+    row.card.title = p.note ? "What changed: " + p.note : "";
+    var parts = [];
+    if (p.minecraft) parts.push(p.minecraft);
+    if (local && local.loader) parts.push(local.loader.charAt(0).toUpperCase() + local.loader.slice(1));
+    parts.push("v" + p.version);
+    row.meta.textContent = parts.join(" · ");
+    if (local) {
+      row.foot.textContent = playedText(local.last_played);
+      row.foot.classList.toggle("here", time(local.last_played) > 0);
+    } else {
+      row.foot.textContent = "Shared by " + (p.published_by || "someone") + (time(p.published_at) ? " · " + ago(p.published_at) : "");
+      row.foot.classList.remove("here");
+    }
+
+    var showPublish = canPublish && !!local;
+    var showShow = p.status === "needs-modrinth-import" && !!row.importPath;
+    var showStop = canPublish;
+    row.publishItem.classList.toggle("hidden", !showPublish);
+    row.showItem.classList.toggle("hidden", !showShow);
+    row.stopItem.classList.toggle("hidden", !showStop);
+    var any = showPublish || showShow || showStop;
+    row.menuBtn.classList.toggle("hidden", !any);
+    if (!any && openMenu === row) closeMenu();
   }
 
-  function renderShared(state) {
-    var q = query("shared");
-    var sort = val("shared-sort");
-    var launcherF = val("shared-launcher");
-    var statusF = val("shared-status");
+  function renderSynced(state) {
+    var q = query();
+    var sort = val("synced-sort");
+    var launcherF = val("synced-launcher");
+    var statusF = val("synced-status");
     var entries = state.packs.map(function (p) {
       var statusOk = statusF === "all" ||
         (statusF === "up-to-date" ? p.status === "up-to-date" : !!ATTENTION[p.status]);
@@ -715,115 +935,99 @@ button.pc-head:hover { background: var(--idle-bg); }
       }
       return nameCmp(a.data.name, b.data.name);
     });
-    reconcile(document.getElementById("packs"), sharedRows, entries, buildSharedRow, updateSharedRow);
+    reconcile($("tiles"), tileRows, entries, buildTile, updateTile);
 
     var visible = entries.filter(function (e) { return e.visible; }).length;
+    $("synced-count").textContent = String(state.packs.length);
     var msg = "";
-    if (!state.packs.length) msg = state.server_ok ? "No shared packs yet." : "Cannot reach the home server right now.";
-    else if (!visible) msg = "No shared packs match your search or filters.";
-    var empty = document.getElementById("packs-empty");
+    if (!state.packs.length) msg = state.server_ok ? "No shared packs yet. Publish a pack from below to share it with everyone." : "Cannot reach the home server right now.";
+    else if (!visible) msg = "No synced packs match your search or filters.";
+    var empty = $("tiles-empty");
     empty.textContent = msg;
     empty.classList.toggle("hidden", !msg);
   }
 
-  // ---- Your packs on this PC, grouped by launcher
+  // ---- Compact rows. A row shows a name, a meta line, a status badge and up to two actions.
 
-  function buildLocalRow() {
-    var row = buildRow();
-    row.onConfirm = function (r) { publish(r); };
+  function buildRow() {
+    var thumb = makeCover("thumb");
+    var nameBtn = el("button", { type: "button", class: "pname" });
+    var meta = el("div", { class: "meta pmeta" });
+    var badge = el("span", { class: "badge" });
+    var act = el("button", { type: "button", class: "secondary act" });
+    var extra = el("button", { type: "button", class: "quiet act hidden" });
+    var pmain = el("div", { class: "pmain" }, [nameBtn, meta]);
+    var actions = el("div", { class: "pactions" }, [badge, act, extra]);
+    var line = el("div", { class: "prow" }, [thumb, pmain, actions]);
+    var card = el("div", { class: "pitem" }, [line]);
+    var row = {
+      card: card, thumb: thumb, nameBtn: nameBtn, meta: meta, badge: badge, act: act, extra: extra,
+      detailQuery: "", artName: "", artSrc: "", onAct: null, onExtra: null
+    };
+    nameBtn.addEventListener("click", function () { openDetails(row.detailQuery, row.artName, row.artSrc); });
+    act.addEventListener("click", function () { if (row.onAct) row.onAct(row); });
+    extra.addEventListener("click", function () { if (row.onExtra) row.onExtra(row); });
     return row;
   }
 
-  function publish(row) {
-    var body = { instance: row.instance, note: row.noteInput.value.trim() };
-    if (!row.extra.classList.contains("hidden")) {
-      body.minecraft = row.mcInput.value.trim();
-      body.loader = row.loaderSel.value;
-      body.loader_version = row.loaderVer.value.trim();
-      if (!body.minecraft) { toast("Type the Minecraft version first, for example 1.21.1."); return; }
-    }
-    row.sending = true;
-    row.confirmBtn.disabled = true;
-    row.confirmBtn.textContent = "Publishing…";
-    api("/api/publish", body).then(function (res) {
-      row.noteInput.value = "";
-      setOpen(row, null);
-      toast("Published " + res.name + " as version " + res.version + ".");
-      refresh();
-    }).catch(function (e) {
-      toast(e.message);
-    }).finally(function () {
-      row.sending = false;
-      row.confirmBtn.disabled = false;
-      row.confirmBtn.textContent = "Confirm";
-      row.act.disabled = false;
-    });
+  function setActions(row, actLabel, extraLabel) {
+    row.act.textContent = actLabel || "";
+    row.act.classList.toggle("hidden", !actLabel);
+    row.act.disabled = !!row.busy;
+    row.extra.textContent = extraLabel || "";
+    row.extra.classList.toggle("hidden", !extraLabel);
   }
 
-  function unshare(row, packId, name) {
-    row.yes.disabled = true;
-    row.yes.textContent = "Stopping…";
-    api("/api/unshare", { pack_id: packId }).then(function () {
-      setOpen(row, null);
-      toast("Stopped sharing " + name + ". Your copy stays on this PC.");
-      setTimeout(refresh, 1500);
-    }).catch(function (e) {
-      toast(e.message);
-    }).finally(function () {
-      row.yes.disabled = false;
-      row.yes.textContent = "Yes, stop sharing";
-    });
-  }
+  // ---- This PC: local packs that are not synced
+
+  function buildLocalRow() { return buildRow(); }
 
   function updateLocalRow(row, inst) {
-    row.instance = inst.instance;
-    row.packId = inst.pack_id || "";
-    row.importPath = "";
+    row.inst = inst;
     row.detailQuery = "?instance=" + encodeURIComponent(inst.instance);
+    row.artName = inst.name;
+    row.artSrc = inst.icon ? iconURL(inst.instance) : "";
     row.nameBtn.textContent = inst.name;
+    row.nameBtn.title = inst.name;
+    paintArt(row.thumb, inst.name, row.artSrc);
 
-    var parts = [launcherName(inst.launcher)];
+    var parts = [];
     if (inst.minecraft) parts.push("Minecraft " + inst.minecraft);
     if (inst.loader) parts.push(inst.loader + (inst.loader_version ? " " + inst.loader_version : ""));
     parts.push(mods(inst.mods_count || 0));
     parts.push(playedText(inst.last_played));
     row.meta.textContent = parts.join(" · ");
-    row.nameBtn.title = inst.pack_id ? "Shared pack" : "";
 
     if (inst.previous_pack_id) {
       row.badge.className = "badge s-not-installed";
       row.badge.textContent = "No longer shared";
-    } else if (inst.pack_id) {
-      row.badge.className = "badge s-up-to-date";
-      row.badge.textContent = "Shared v" + (inst.published_version || inst.installed_version || "");
     } else {
       row.badge.className = "badge s-not-installed";
       row.badge.textContent = "Not shared";
     }
 
-    row.question.textContent = "Stop sharing " + inst.name + "? Other PCs keep their copy but stop getting updates.";
-    row.onUnshare = function (r) { unshare(r, inst.pack_id, inst.name); };
-    row.stopLink.classList.toggle("hidden", !(inst.pack_id && canPublish));
-
-    if (canPublish) setAction(row, "publish", "Publish");
-    else setAction(row, "", "");
-
-    var needsVersions = inst.launcher === "modrinth" && !inst.minecraft;
-    row.extra.classList.toggle("hidden", !needsVersions);
-    if (needsVersions && inst.loader) row.loaderSel.value = inst.loader;
+    row.onAct = function (r) { openPublish(r.inst); };
+    row.onExtra = function (r) { confirmUnshare(r.inst.pack_id, r.inst.name); };
+    var stop = !!inst.pack_id && canPublish;
+    setActions(row, canPublish ? "Publish" : "", stop ? "Stop sharing…" : "");
   }
 
   function renderLocal(state) {
-    var q = query("local");
+    var q = query();
     var sort = val("local-sort");
     var launcherF = val("local-launcher");
     var sharedF = val("local-shared");
     var installed = {};
     (state.launchers || []).forEach(function (l) { installed[l.launcher] = l.installed; });
+    var synced = {};
+    state.packs.forEach(function (p) { synced[p.pack_id] = true; });
 
     GROUPS.forEach(function (g) {
-      var section = document.getElementById("group-" + g);
-      var insts = state.local.filter(function (inst) { return inst.launcher === g; });
+      var section = $("group-" + g);
+      // Synced packs live in the tiles above, so only the rest are listed here.
+      var insts = state.local.filter(function (inst) {
+        return inst.launcher === g && !(inst.pack_id && synced[inst.pack_id]);
+      });
       var entries = insts.map(function (inst) {
         return {
           key: inst.instance,
@@ -839,15 +1043,15 @@ button.pc-head:hover { background: var(--idle-bg); }
       var visible = entries.filter(function (e) { return e.visible; }).length;
       var msg = "";
       if (installed[g] === false) msg = APP_NAME[g] + " is not installed on this PC.";
-      else if (!insts.length) msg = "No " + LABEL[g] + " packs found on this PC.";
+      else if (!insts.length) msg = "No " + LABEL[g] + " packs to show here.";
       else if (!visible) msg = "No packs match your search or filters.";
       var empty = section.querySelector("[data-empty]");
       empty.textContent = msg;
       empty.classList.toggle("hidden", !msg);
     });
 
-    document.getElementById("publish-help").textContent = canPublish
-      ? "Write a short note about what changed, then press Publish to share it with everyone."
+    $("publish-help").textContent = canPublish
+      ? "Publish a pack to share it with everyone, or share one from another PC."
       : "Publishing is off on this PC. Add a publish_token to the Pack Share config file to share packs from here.";
   }
 
@@ -873,36 +1077,20 @@ button.pc-head:hover { background: var(--idle-bg); }
     }
   }
 
-  function buildRemoteRow() {
-    var row = buildRow();
-    row.onConfirm = function (r) { requestShare(r); };
-    return row;
-  }
-
-  function requestShare(row) {
-    var body = { pc_id: row.pcId, instance: row.instance, note: row.noteInput.value.trim() };
-    row.sending = true;
-    row.confirmBtn.disabled = true;
-    api("/api/request-publish", body).then(function () {
-      row.noteInput.value = "";
-      setOpen(row, null);
-      refresh();
-    }).catch(function (e) {
-      toast(e.message);
-    }).finally(function () {
-      row.sending = false;
-      row.confirmBtn.disabled = false;
-      row.act.disabled = false;
-    });
-  }
+  function buildRemoteRow() { return buildRow(); }
 
   function updateRemoteRow(row, data) {
     var pc = data.pc;
     var inst = data.inst;
     row.pcId = pc.pc_id;
-    row.instance = inst.instance;
+    row.inst = inst;
+    row.pcName = pc.name;
     row.detailQuery = "?pc_id=" + encodeURIComponent(pc.pc_id) + "&instance=" + encodeURIComponent(inst.instance);
+    row.artName = inst.name;
+    row.artSrc = "";
     row.nameBtn.textContent = inst.name;
+    row.nameBtn.title = inst.name;
+    paintArt(row.thumb, inst.name, "");
 
     var parts = [];
     if (inst.minecraft) parts.push("Minecraft " + inst.minecraft);
@@ -931,10 +1119,10 @@ button.pc-head:hover { background: var(--idle-bg); }
       row.badge.className = "badge s-not-installed";
       row.badge.textContent = "Not shared";
     }
-    row.stopLink.classList.add("hidden");
-    if (canShare) setAction(row, "share", "Share");
-    else setAction(row, "", "");
-    row.act.disabled = row.sending || active;
+    row.onAct = function (r) { openShare(pc, r.inst); };
+    row.onExtra = null;
+    setActions(row, canShare ? "Share" : "", "");
+    row.act.disabled = !!row.busy || active;
   }
 
   function buildPC() {
@@ -951,7 +1139,7 @@ button.pc-head:hover { background: var(--idle-bg); }
       var empty = el("p", { class: "empty hidden" });
       var list = el("div", { class: "list" });
       var wrap = el("div", { class: "remote-sub" }, [
-        el("h4", { class: "sub-head" }, [el("span", { text: LABEL[g] }), subCount]),
+        el("h4", null, [el("span", { class: "lbadge " + g + " small", text: LABEL[g] }), subCount]),
         empty,
         list
       ]);
@@ -968,19 +1156,15 @@ button.pc-head:hover { background: var(--idle-bg); }
     return { card: card, head: head, chev: chev, dot: dot, name: name, seen: seen, count: count, body: body, subs: subs };
   }
 
-  function pcOnlineText(pc) {
-    return pc.online ? "Online" : "Offline";
-  }
-
   function updatePCRow(row, pc, state, q, launcherF, sort) {
     row.card.setAttribute("data-pc", pc.pc_id);
     row.name.textContent = pc.name;
     row.dot.className = "dot" + (pc.online ? "" : " off");
-    row.dot.setAttribute("title", pcOnlineText(pc));
-    row.dot.setAttribute("aria-label", pcOnlineText(pc));
+    row.dot.setAttribute("title", pc.online ? "Online" : "Offline");
+    row.dot.setAttribute("aria-label", pc.online ? "Online" : "Offline");
     row.seen.textContent = "· last seen " + (time(pc.last_seen) ? ago(pc.last_seen) : "some time ago");
     var shared = pc.instances.filter(function (i) { return i.shared; }).length;
-    row.count.textContent = pc.instances.length + (pc.instances.length === 1 ? " pack" : " packs") + " (" + shared + " shared)";
+    row.count.textContent = pc.instances.length + (pc.instances.length === 1 ? " pack" : " packs") + " · " + shared + " shared";
 
     var matches = 0;
     GROUPS.forEach(function (g) {
@@ -1007,54 +1191,210 @@ button.pc-head:hover { background: var(--idle-bg); }
     // Searching opens the groups that have a match; otherwise the user's choice stands.
     var open = !!openPCs[pc.pc_id] || (q !== "" && matches > 0);
     row.body.classList.toggle("hidden", !open);
-    row.chev.parentNode.setAttribute("aria-expanded", open ? "true" : "false");
+    row.head.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   function renderRemote(state) {
-    var q = query("local");
+    var q = query();
     var launcherF = val("local-launcher");
-    var sort = val("remote-sort");
+    var sort = val("local-sort");
     var pcs = state.pcs || [];
     var entries = pcs.map(function (pc) { return { key: pc.pc_id, data: pc, visible: true }; });
     entries.sort(function (a, b) { return nameCmp(a.data.name, b.data.name); });
-    reconcile(document.getElementById("remote-pcs"), remoteRows, entries, buildPC, function (row, pc) {
+    reconcile($("remote-pcs"), remoteRows, entries, buildPC, function (row, pc) {
       updatePCRow(row, pc, state, q, launcherF, sort);
     });
 
     var msg = "";
     if (!state.server_ok) msg = "Cannot reach the home server, so other PCs cannot be shown right now.";
     else if (!pcs.length) msg = "No other PCs have reported yet. A PC shows up here once it has a publish token and has run Pack Share.";
-    var empty = document.getElementById("remote-empty");
+    var empty = $("remote-empty");
     empty.textContent = msg;
     empty.classList.toggle("hidden", !msg);
   }
 
+  // ---- Sheet: one dialog for publishing, sharing from another PC, and confirming a stop.
+
+  var sheet = $("sheet");
+  var sheetCtx = null;
+
+  function openSheet(ctx) {
+    sheetCtx = ctx;
+    $("sheet-title").textContent = ctx.title;
+    $("sheet-lead").textContent = ctx.lead || "";
+    $("sheet-lead").classList.toggle("hidden", !ctx.lead);
+    var fields = $("sheet-fields");
+    fields.replaceChildren.apply(fields, ctx.fields || []);
+    fields.classList.toggle("two", !!ctx.two);
+    var err = $("sheet-error");
+    err.textContent = "";
+    err.classList.add("hidden");
+    var ok = $("sheet-ok");
+    ok.textContent = ctx.ok;
+    ok.className = ctx.danger ? "quiet" : "";
+    ok.disabled = false;
+    if (!sheet.open) sheet.showModal();
+    var first = fields.querySelector("input, select");
+    (first || ok).focus();
+  }
+
+  function closeSheet() {
+    if (sheet.open) sheet.close();
+  }
+
+  function sheetError(msg) {
+    var err = $("sheet-error");
+    err.textContent = msg;
+    err.classList.remove("hidden");
+  }
+
+  function sheetBusy(busy, label) {
+    var ok = $("sheet-ok");
+    ok.disabled = busy;
+    if (label) ok.textContent = label;
+    if (sheetCtx) sheetCtx.busy = busy;
+  }
+
+  sheet.addEventListener("close", function () {
+    sheetCtx = null;
+    $("sheet-fields").replaceChildren();
+  });
+  $("sheet-cancel").addEventListener("click", closeSheet);
+  $("sheet-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (sheetCtx && !sheetCtx.busy && sheetCtx.onOk) sheetCtx.onOk(sheetCtx);
+  });
+
+  function noteField(placeholder) {
+    var input = el("input", { type: "text", maxlength: "300", placeholder: placeholder, "aria-label": "What changed" });
+    return { input: input, node: el("label", { class: "field" }, [el("span", { text: "What changed?" }), input]) };
+  }
+
+  function openPublish(inst) {
+    if (!canPublish) return;
+    var needsVersions = inst.launcher === "modrinth" && !inst.minecraft;
+    var note = noteField("For example: added Create");
+    var mcInput = el("input", { type: "text", placeholder: "1.21.1", "aria-label": "Minecraft version" });
+    var loaderSel = el("select", { "aria-label": "Loader" }, LOADERS.map(function (l) { return el("option", { value: l, text: l }); }));
+    var loaderVer = el("input", { type: "text", placeholder: "0.16.9", "aria-label": "Loader version" });
+    if (inst.loader && LOADERS.indexOf(inst.loader) !== -1) loaderSel.value = inst.loader;
+    var extra = [];
+    if (needsVersions) {
+      extra = [
+        el("label", { class: "field" }, [el("span", { text: "Minecraft version" }), mcInput]),
+        el("label", { class: "field" }, [el("span", { text: "Loader" }), loaderSel]),
+        el("label", { class: "field" }, [el("span", { text: "Loader version" }), loaderVer])
+      ];
+    }
+    openSheet({
+      title: "Publish " + inst.name,
+      lead: needsVersions
+        ? "This Modrinth pack does not say which Minecraft version it uses. Type it in once."
+        : "Everyone with this pack gets the new version by themselves when Minecraft is closed.",
+      fields: [note.node].concat(extra),
+      two: false,
+      ok: "Publish",
+      onOk: function (ctx) {
+        var body = { instance: inst.instance, note: note.input.value.trim() };
+        if (needsVersions) {
+          body.minecraft = mcInput.value.trim();
+          body.loader = loaderSel.value;
+          body.loader_version = loaderVer.value.trim();
+          if (!body.minecraft) { sheetError("Type the Minecraft version first, for example 1.21.1."); return; }
+        }
+        sheetBusy(true, "Publishing…");
+        api("/api/publish", body).then(function (res) {
+          closeSheet();
+          toast("Published " + res.name + " as version " + res.version + ".");
+          refresh();
+        }).catch(function (e) {
+          sheetError(e.message);
+        }).finally(function () {
+          sheetBusy(false, "Publish");
+        });
+      }
+    });
+    note.input.focus();
+  }
+
+  function openShare(pc, inst) {
+    if (!canPublish) return;
+    var note = noteField("For example: added Create");
+    openSheet({
+      title: "Share " + inst.name,
+      lead: pc.name + " publishes it for everyone the next time it is on, and everyone gets the update by themselves.",
+      fields: [note.node],
+      ok: "Share",
+      onOk: function (ctx) {
+        sheetBusy(true, "Sending…");
+        api("/api/request-publish", { pc_id: pc.pc_id, instance: inst.instance, note: note.input.value.trim() }).then(function () {
+          closeSheet();
+          toast("Asked " + pc.name + " to share " + inst.name + ".");
+          refresh();
+        }).catch(function (e) {
+          sheetError(e.message);
+        }).finally(function () {
+          sheetBusy(false, "Share");
+        });
+      }
+    });
+  }
+
+  function confirmUnshare(packId, name) {
+    if (!canPublish || !packId) return;
+    openSheet({
+      title: "Stop sharing " + name + "?",
+      lead: "Other PCs keep their copy but stop getting updates. Your copy stays on this PC.",
+      fields: [],
+      ok: "Stop sharing",
+      danger: true,
+      onOk: function () {
+        sheetBusy(true, "Stopping…");
+        api("/api/unshare", { pack_id: packId }).then(function () {
+          closeSheet();
+          toast("Stopped sharing " + name + ". Your copy stays on this PC.");
+          setTimeout(refresh, 1500);
+        }).catch(function (e) {
+          sheetError(e.message);
+        }).finally(function () {
+          sheetBusy(false, "Stop sharing");
+        });
+      }
+    });
+  }
+
+  function revealImport(path) {
+    if (!path) return;
+    api("/api/reveal", { path: path }).catch(function (e) { toast(e.message); });
+  }
+
   // ---- Details drawer: a right-side panel on wide screens, a full-screen sheet on narrow ones.
 
-  var drawer = document.getElementById("drawer");
-  var scrim = document.getElementById("scrim");
-  var dTitle = document.getElementById("d-title");
-  var dBody = document.getElementById("d-body");
+  var drawer = $("drawer");
+  var scrim = $("scrim");
+  var dTitle = $("d-title");
+  var dBody = $("d-body");
   var returnFocus = null;
   var drawerSeq = 0;
+  var detailArt = { name: "", src: "" };
 
   function drawerOpen() { return !drawer.classList.contains("hidden"); }
 
-  function openDetails(q) {
+  function openDetails(q, name, src) {
     if (!q) return;
     returnFocus = document.activeElement;
     var seq = ++drawerSeq;
-    dTitle.textContent = "Loading…";
+    detailArt = { name: name || "", src: src || "" };
+    dTitle.textContent = "Pack details";
     dBody.replaceChildren(el("p", { class: "loading", text: "Loading…" }));
     drawer.classList.remove("hidden");
     scrim.classList.remove("hidden");
-    document.getElementById("d-close").focus({ preventScroll: true });
+    $("d-close").focus({ preventScroll: true });
     api("/api/details" + q).then(function (d) {
       if (seq !== drawerSeq || !drawerOpen()) return;
       renderDetails(d);
     }).catch(function (e) {
       if (seq !== drawerSeq || !drawerOpen()) return;
-      dTitle.textContent = "Pack details";
       dBody.replaceChildren(el("div", { class: "note-box bad", text: "Could not load this pack: " + e.message }));
     });
   }
@@ -1070,12 +1410,31 @@ button.pc-head:hover { background: var(--idle-bg); }
   }
 
   function renderDetails(d) {
-    dTitle.textContent = d.name;
+    dTitle.textContent = "Pack details";
     var nodes = [];
 
+    var name = d.name || detailArt.name;
+    var src = detailArt.src;
+    if (!src && d.pack_id) {
+      // Use the icon of this PC's copy when the details are for a shared pack.
+      var mine = lastState && lastState.local.filter(function (i) { return i.pack_id === d.pack_id && i.icon; })[0];
+      if (mine) src = iconURL(mine.instance);
+    }
+    var art = makeCover("hero-art");
+    paintArt(art, name, src);
+    var sub = [d.minecraft ? "Minecraft " + d.minecraft : "", d.loader ? d.loader + (d.loader_version ? " " + d.loader_version : "") : ""].filter(Boolean).join(" · ");
+    var hero = el("div", { class: "hero" }, [
+      art,
+      el("div", { class: "hero-text" }, [
+        el("div", { class: "hero-name", text: name }),
+        el("span", { class: "lbadge " + (d.launcher || "plain"), text: launcherName(d.launcher) }),
+        sub ? el("div", { class: "hero-sub", text: sub }) : null
+      ])
+    ]);
+    nodes.push(hero);
+
     var status = "";
-    if (d.status === "up-to-date") status = "Up to date";
-    else if (d.status && STATUS_TEXT[d.status]) status = STATUS_TEXT[d.status];
+    if (d.status && STATUS_TEXT[d.status]) status = STATUS_TEXT[d.status];
 
     var lastPlayed = time(d.last_played)
       ? ago(d.last_played) + " (" + new Date(time(d.last_played)).toLocaleString() + ")"
@@ -1140,13 +1499,13 @@ button.pc-head:hover { background: var(--idle-bg); }
   // in their own groups.
   function modsSection(d) {
     var list = d.mods || [];
-    var mods = list.filter(function (m) { return m.kind === "mod"; });
+    var modList = list.filter(function (m) { return m.kind === "mod"; });
     var packs = list.filter(function (m) { return m.kind === "resourcepack"; });
     var shaders = list.filter(function (m) { return m.kind === "shaderpack"; });
-    var disabled = mods.filter(function (m) { return m.disabled; }).length;
+    var disabled = modList.filter(function (m) { return m.disabled; }).length;
 
     var search = el("input", { type: "search", class: "mod-search", placeholder: "Search mods", "aria-label": "Search mods" });
-    var headText = "Mods (" + mods.length + ")" + (disabled ? ", " + disabled + " disabled" : "");
+    var headText = "Mods (" + modList.length + ")" + (disabled ? ", " + disabled + " disabled" : "");
     var groups = el("div", null);
     var note = null;
     if (d.mods_note) note = el("div", { class: "note-box", text: d.mods_note });
@@ -1157,10 +1516,10 @@ button.pc-head:hover { background: var(--idle-bg); }
       return entries.filter(function (m) {
         return contains(m.name, q) || contains(m.file, q) || contains(m.version, q);
       }).sort(function (a, b) { return nameCmp(a.name, b.name); }).map(function (m) {
-        var sub = [m.version ? "v" + m.version : "", m.file].filter(Boolean).join(" · ");
+        var subText = [m.version ? "v" + m.version : "", m.file].filter(Boolean).join(" · ");
         return el("li", null, [
           el("div", null, [el("strong", { text: m.name }), m.disabled ? el("span", { class: "tag", text: "disabled" }) : null]),
-          el("div", { class: "sub", text: sub })
+          el("div", { class: "sub", text: subText })
         ]);
       });
     }
@@ -1168,21 +1527,20 @@ button.pc-head:hover { background: var(--idle-bg); }
     function paint() {
       var q = search.value.trim().toLowerCase();
       var parts = [];
-      var modItems = itemsFor(mods, q);
-      parts.push(el("ul", { class: "dlist" }, modItems));
-      if (!modItems.length && (mods.length || q)) parts[0].replaceChildren(el("li", { class: "meta", text: q ? "No mods match." : "No mods." }));
+      var items = itemsFor(modList, q);
+      var first = el("ul", { class: "dlist" }, items);
+      if (!items.length && (modList.length || q)) first.replaceChildren(el("li", { class: "meta", text: q ? "No mods match." : "No mods." }));
+      parts.push(first);
       if (packs.length) {
-        var pItems = itemsFor(packs, q);
         parts.push(el("details", { class: "dsec", open: "" }, [
           el("summary", { text: "Resource packs (" + packs.length + ")" }),
-          el("ul", { class: "dlist" }, pItems)
+          el("ul", { class: "dlist" }, itemsFor(packs, q))
         ]));
       }
       if (shaders.length) {
-        var sItems = itemsFor(shaders, q);
         parts.push(el("details", { class: "dsec" }, [
           el("summary", { text: "Shader packs (" + shaders.length + ")" }),
-          el("ul", { class: "dlist" }, sItems)
+          el("ul", { class: "dlist" }, itemsFor(shaders, q))
         ]));
       }
       groups.replaceChildren.apply(groups, parts);
@@ -1208,35 +1566,55 @@ button.pc-head:hover { background: var(--idle-bg); }
       first.focus();
     }
   });
+
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && drawerOpen()) closeDetails();
+    if (e.key === "Escape") {
+      if (openMenu) { closeMenu(); return; }
+      if (drawerOpen()) closeDetails();
+      return;
+    }
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      var a = document.activeElement;
+      var typing = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable);
+      if (!typing && !sheet.open && !drawerOpen()) {
+        e.preventDefault();
+        $("q").focus();
+      }
+    }
   });
   scrim.addEventListener("click", closeDetails);
-  document.getElementById("d-close").addEventListener("click", closeDetails);
+  $("d-close").addEventListener("click", closeDetails);
 
   // ---- Page
 
   function renderBanner(state) {
-    var b = document.getElementById("banner");
+    var b = $("banner");
     if (state.error) {
       b.textContent = state.error + ". Shared packs will show up again when it is back.";
       b.classList.remove("hidden");
     } else {
       b.classList.add("hidden");
     }
-    document.getElementById("server-line").textContent = !state.server_ok
-      ? "Home server is not reachable"
-      : state.on_fallback
-        ? "Connected through backup route"
-        : "Connected to home server";
+    var conn = $("conn");
+    var text, cls, title;
+    if (!state.server_ok) {
+      text = "Offline"; cls = "bad"; title = "The home server is not reachable";
+    } else if (state.on_fallback) {
+      text = "Backup server"; cls = "warn"; title = "Connected through the backup route";
+    } else {
+      text = "Connected"; cls = "ok"; title = "Connected to the home server";
+    }
+    conn.textContent = text;
+    conn.className = "conn " + cls;
+    conn.title = title;
   }
 
-  // render redraws from the last state. It reads the sort and filter controls, so
-  // changing a control or typing in a search box needs no request.
+  // render redraws from the last state. It reads the sort, filter and search controls, so
+  // changing a control or typing needs no request.
   function render() {
     if (!lastState) return;
     keepFocus(function () {
-      renderShared(lastState);
+      renderSynced(lastState);
       renderLocal(lastState);
       renderRemote(lastState);
     });
@@ -1249,24 +1627,25 @@ button.pc-head:hover { background: var(--idle-bg); }
       renderBanner(state);
       render();
     }).catch(function (e) {
-      document.getElementById("server-line").textContent = "Cannot reach Pack Share: " + e.message;
+      var conn = $("conn");
+      conn.textContent = "Offline";
+      conn.className = "conn bad";
+      conn.title = "Cannot reach Pack Share: " + e.message;
     });
   }
 
   readOpenPCs();
-  ["local", "shared", "remote"].forEach(function (section) {
-    readView(section);
-    PREF_KEYS[section].fields.forEach(function (f) {
-      document.getElementById(f[1]).addEventListener("change", function () {
-        writeView(section);
-        render();
-      });
-    });
-    var search = document.getElementById(section + "-search");
-    if (search) search.addEventListener("input", render);
+  readView("synced");
+  readView("local");
+  PREF_KEYS.synced.fields.forEach(function (f) {
+    $(f[1]).addEventListener("change", function () { writeView("synced"); render(); });
   });
+  PREF_KEYS.local.fields.forEach(function (f) {
+    $(f[1]).addEventListener("change", function () { writeView("local"); render(); });
+  });
+  $("q").addEventListener("input", render);
 
-  document.getElementById("check-now").addEventListener("click", function () {
+  $("check-now").addEventListener("click", function () {
     api("/api/sync-now", {}).then(function () {
       toast("Checking for updates…");
       setTimeout(refresh, 1500);
