@@ -1,4 +1,7 @@
-.claude/
-__pycache__/
-*.pyc
-.venv/
+# Built binaries
+/bin/
+/dist/
+/packshare-server
+
+# Server binaries built into the add-on folder by `make addon-bundle`
+addon/packshare/bin/

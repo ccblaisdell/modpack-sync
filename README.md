@@ -1,179 +1,83 @@
-# modpack-sync
+# modpack-sync v2
 
-Modpack-sync shares Minecraft modpacks between the home PCs in your family. If someone builds a
-modpack in the Modrinth App or CurseForge App on one PC, it shows up in Prism Launcher on every
-other PC, ready to play, with the same name. A small background program on each PC watches for
-new and changed packs, and Syncthing keeps a shared folder in step between the machines. Nobody
-has to export or import anything. Saves (worlds) are never shared, and a pack is only updated
-when the game is closed.
+Blank-slate rewrite. Design in progress.
 
-## Requirements
+- The pack builder clicks **Publish** on whichever PC they built the pack on (Modrinth App or CurseForge App).
+- The published pack is stored on the always-on Home Assistant Raspberry Pi.
+- Every other PC automatically updates its copy of the pack in the same app (Modrinth → Modrinth, CurseForge → CurseForge).
+- Home Assistant sends a notification when a new version is published.
 
-* **Python 3.11 or newer** on every PC.
-  * **Windows 10/11:** download the installer from python.org. On the first screen, tick
-    **"Add python.exe to PATH"** before clicking Install.
-  * **macOS:** `brew install python` (if you use Homebrew), or the installer from python.org.
-  * **Bazzite:** Python is already installed.
-* **Syncthing** on every PC (see below).
-* **Prism Launcher** on every PC, where the packs will be played.
-* **Modrinth App** or **CurseForge App** on the PC where a pack is built.
+## Server (Home Assistant add-on)
 
-### Install Syncthing
+The Pack Share server is one Go binary in a local Home Assistant add-on. It stores
+files by SHA-256 under `/share/packshare/` and serves the version manifests.
 
-* **Windows:** install SyncTrayzor (it runs Syncthing with a tray icon), or the official
-  Syncthing from syncthing.net.
-* **macOS:** install the Syncthing macOS app from syncthing.net or the Mac App Store.
-* **Bazzite:** `flatpak install flathub com.github.zocker_160.SyncThingy`, or
-  `brew install syncthing` if you use Homebrew.
+- Source: `cmd/packshare-server`, `internal/server`, `internal/manifest`. Standard library only.
+- Add-on folder: `addon/packshare/`. Run `make addon-bundle` first. It cross-compiles
+  the server into `addon/packshare/bin/` (gitignored), so the folder can be copied to the Pi's `/addons`.
+- Test: `make test` (or `go test ./...`). Cross-compile check: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/packshare-server`.
+- Standalone run: `go run ./cmd/packshare-server --data ./data --listen :8765`. Flags are
+  `--data`, `--listen` and `--notify-target`. The `PACKSHARE_*` env vars and the
+  add-on options (`/data/options.json`) fill in the same settings.
+- Publish token: set `publish_token` in the add-on options, or let the server generate one
+  into `<data>/publish-token`. Writes need `Authorization: Bearer <token>`. Reads are open on the LAN.
+- Unsharing: `DELETE /api/packs/{id}` (token) takes a pack off the list. Its files move to
+  `unshared/` and nothing is deleted. PCs that still have a copy keep it, drop the pack ID from
+  its marker, and show "no longer shared" once. Publishing to the old ID later starts a new
+  version 1. `GET /api/unshared` lists the packs unshared in the last 30 days.
+  In the app, use **Unshare** on a shared pack or on your own published copy, then confirm.
 
-Then create one shared folder on every PC:
+## Install the server on Home Assistant
 
-1. Make a folder called **ModpackSync** in your home folder (`~/ModpackSync`).
-2. In Syncthing, add that folder and share it with every other PC.
-3. Set the sharing to **Send & Receive** on every PC.
+1. On the PC you build from, run `make addon-bundle` (`make dist` does it too). It cross-compiles the server into `addon/packshare/bin/`.
+2. Copy the `addon/packshare` folder to the Home Assistant host's local apps folder. Newer Home Assistant calls add-ons "apps", and the folder is `/local_apps/packshare` as seen from the SSH app; older versions use `/addons/packshare`.
+3. Over SSH, run `ha store reload`, then `ha apps install local_packshare` and `ha apps start local_packshare`. In the UI, go to **Settings → Apps (Add-ons) → store → ⋮ → Check for updates → Local apps → Pack Share → Install → Start**.
+4. To update after changing the code, copy the folder again and run `ha store reload && ha apps update local_packshare` (or `ha apps rebuild local_packshare` if the version number didn't change).
+5. The publish token is in `/share/packshare/publish-token` on the host. Publishing PCs need it (see below).
 
-### Install Prism Launcher
+## Install on a PC
 
-Get it from prismlauncher.org, or on Bazzite from Flathub (`org.prismlauncher.PrismLauncher`).
+Build the app with `make dist`. It writes the builds to `dist/`:
 
-## Setting up a PC
+- Windows: `dist/packshare.exe` and `dist/packshare-app.exe` (keep both together)
+- macOS: `dist/packshare-darwin-arm64` (Apple silicon) or `dist/packshare-darwin-amd64` (Intel)
+- Linux: `dist/packshare-linux-amd64`
 
-Open a terminal (Terminal on Mac, PowerShell on Windows, a terminal on Bazzite) and run these
-commands. On Windows, use `python` in place of `python3`.
+Then, in a terminal, run the program once with `install`:
 
-Run them **signed in as the person who plays on that PC**. Each user account has its own
-launchers, and the program runs inside the account that installed it. A Windows PC with a
-separate kids' account needs this done in that account, not the admin account.
-
-```sh
-git clone https://github.com/ccblaisdell/modpack-sync
-cd modpack-sync
-python3 -m modpack_sync init-config     # writes a settings file you can edit
-python3 -m modpack_sync status          # shows what it found on this PC
-python3 -m modpack_sync install-service # starts it automatically at login
+```
+packshare install --server http://homeassistant.local:8765
 ```
 
-`status` should show the Modrinth or CurseForge folder (if this PC has one), the Prism folder,
-and any packs that have arrived through Syncthing. If a launcher is missing, install it and run
-`status` again.
+Use the name of the file you downloaded (for example `packshare.exe install ...` on Windows). `install` copies the program to a per-user folder, starts it at login, and adds a **Pack Share** shortcut that opens its window. It needs no administrator rights.
 
-To check it works straight away without installing the auto-start, run
-`python3 -m modpack_sync once`. To remove the auto-start later, run
-`python3 -m modpack_sync uninstall-service`.
+PCs that publish packs also pass the publish token, which is kept on the Home Assistant host:
 
-### Windows: one-step setup
-
-`scripts/setup-windows.ps1` does all of the above on a Windows PC, for any account, including
-a standard (non-admin) kid's account. Run it from an **administrator** PowerShell:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File setup-windows.ps1 -User <account> -HostLabel <pc-name>
+```
+packshare install --server http://homeassistant.local:8765 --publish-token <token>
 ```
 
-It installs Python, Prism Launcher and Syncthing for all users, downloads this repo into the
-account's `AppData\Local\modpack-sync-app`, writes the config, allows modpack-sync through the
-firewall (TCP 47621, for copying files between PCs), and registers two hidden logon
-tasks that run as that account: Syncthing and modpack-sync. It's safe to re-run, which is also
-how to update modpack-sync. It prints the PC's Syncthing device ID. You still have to add that
-device and the `ModpackSync` folder (folder ID `modpacksync`) in Syncthing on the other PCs.
+Both flags are saved in `config.json`. If you leave them out on a later run, the saved values stay.
 
-## How it behaves
+### Reaching the server away from home (fallback_servers)
 
-* Only small **definitions** are shared between PCs, never mod files. A definition lists
-  where to download each mod, plus small config files.
-* Optional: on a PC that builds packs, set `curseforge_api_key` in the settings file (or the
-  `MODPACK_SYNC_CURSEFORGE_KEY` environment variable) to also find mods that Modrinth doesn't
-  have, on CurseForge. The key is free from console.curseforge.com.
-* A pack appears in Prism, in the **Shared packs** group, under the name it has where it
-  was built. Only packs edited in the last 30 days appear (`install_max_age_days`).
-* Nothing is downloaded until someone clicks **Play**. The first launch then downloads the
-  pack's mods (Prism shows "Running pre-launch command"), and later launches only fetch
-  what changed.
-* Mods with no public download link (added by hand, or blocked by their author) are not
-  synced. When someone clicks **Play**, modpack-sync copies them from another home PC on the
-  network: the PC that built the pack, or any other PC that already has the file. That PC
-  must be turned on and running modpack-sync. If none is available, Play stops with a message
-  naming the PC, and nothing in Prism changes. `status` lists these files.
-* Those copies are served only to modpack-sync on your own PCs. Each request needs a secret
-  token that lives in the shared ModpackSync folder, and the files come only over your home
-  network or Tailscale. The token and the files are never stored in the shared folder.
-  Each PC listens on TCP port **47621** (`peer_port` in the settings file) for this. The
-  Windows setup script allows it through the firewall. On macOS or Linux, if the firewall
-  asks whether to allow incoming connections for Python, click **Allow**. Or allow TCP
-  47621 yourself.
-* Packs built on this PC are not also added to Prism on this PC, since they are already in the
-  launcher they were built in. Set `install_own_packs = true` in the settings file to change that.
-* Deleting a pack does not delete it on other PCs.
-* Worlds, screenshots, options and anything else you added by hand in a pack are never touched.
+`server` is always tried first. If it does not answer within 3 seconds, the app tries each address in `fallback_servers` in order and uses the first one that answers. While it is on a fallback, the app checks `server` again every 5 minutes and switches back once it is reachable. If the server in use stops answering, the app picks again straight away. The Pack Share window says "Connected through backup route" while a fallback is in use.
 
-## FAQ
+A common setup is the home address as the primary, and the server's Tailscale address as the fallback. Here, `100.64.0.1` stands in for the server's Tailscale address:
 
-**When does a pack get shared? If someone is building or playing a new pack, when does it
-show up on the other PCs?**
-Packs are shared even while they're being played. A brand-new pack goes out about 1–2 minutes
-after its last file change, including the game's own startup writes. After that, a pack that
-keeps changing is published at most once every 10 minutes, so its later changes go out in
-steps. Other PCs get the changes the next time someone clicks Play. If a new placeholder
-doesn't appear in an already-open Prism, restart Prism.
+```
+packshare install --server http://homeassistant.local:8765 --fallback-server http://100.64.0.1:8765
+```
 
-**How often do packs sync?**
-Each PC checks every 60 seconds (`poll_seconds`). A brand-new pack reaches the other PCs in
-about 1–2 minutes. After that, a pack that keeps changing is published at most every 10
-minutes. Downloading a pack's mods only happens when someone clicks Play.
+The flag can be repeated, or take a comma-separated list: `--fallback-server URL1,URL2`. Leaving it out keeps the saved list. Passing `--fallback-server ""` clears it. The same setting in `config.json`:
 
-**Does it sync the mods themselves?**
-No. Only small definitions are shared, a few KB to a few hundred KB per pack. A definition
-lists the Minecraft version and loader, where to download each mod, and small config files.
-Mods are downloaded from Modrinth or CurseForge on the PC where someone clicks Play.
+```json
+{
+  "server": "http://homeassistant.local:8765",
+  "fallback_servers": ["http://100.64.0.1:8765"]
+}
+```
 
-**If a pack is built on one PC, do we end up with a copy "from" every PC?**
-No. Each PC gets exactly one placeholder, named after the PC it was built on ("A · colby").
-Packs are only ever shared from the Modrinth App and CurseForge App, never from Prism, so a
-placeholder is never re-shared. A second copy only appears if someone imports the pack into
-the Modrinth or CurseForge app on another PC. That's then a separate pack ("A · rory"), since
-the two copies can change independently.
+To remove it, run `packshare uninstall`. That stops the app and removes the autostart and shortcuts. Add `--purge` to remove the program folder and `config.json` too.
 
-**What about mods that have no public download link (added by hand, or blocked by their
-author)?**
-modpack-sync tries three things in order:
-1. Look the jar up on Modrinth by its hash.
-2. Look it up on CurseForge by its fingerprint. This needs `curseforge_api_key` in the
-   config on the PC where the pack is built.
-3. Copy it at Play time straight from the PC that built the pack, or from any PC that already
-   has it, over the home network.
-
-If no PC that has the file is on, Prism cancels the launch with a message naming the PC to
-turn on. Mod files are never put in the shared folder.
-
-**Why Prism Launcher, and not the Modrinth or CurseForge app on every PC?**
-Prism is the only one of the three whose instances are plain, documented files and that can
-run a command before launch. That's what makes packs appear automatically as tiny
-placeholders and download only when played. The Modrinth App keeps its instances in a
-private database that would have to be written to directly. The CurseForge App's format is
-undocumented and has no pre-launch hook. Either would mean risking those apps' data, or
-downloading every pack up front.
-
-## Troubleshooting
-
-The log file records each check and anything that went wrong. Look there first.
-
-* **macOS:** `~/Library/Application Support/modpack-sync/modpack-sync.log`
-* **Windows:** `%LOCALAPPDATA%\modpack-sync\modpack-sync.log` (paste that into the File Explorer
-  address bar)
-* **Bazzite:** `~/.local/share/modpack-sync/modpack-sync.log`
-
-Common problems:
-
-* **A pack doesn't appear:** check that Syncthing shows the ModpackSync folder as "Up to date" on
-  every PC, and that the pack was built on another PC. Then run `status`.
-* **A pack is missing a file or its download failed:** modpack-sync tries again on its next check.
-  Nothing is changed in Prism until all files have downloaded.
-* **Play says a file is only on another PC:** turn that PC on, make sure modpack-sync is running
-  there, and click Play again. Syncthing must be up to date on both PCs too.
-* **Nothing happens at all:** run `python3 -m modpack_sync status`. If it says the sync folder is
-  missing, check Syncthing.
-
-## How it works
-
-The design, the shared folder layout and the publish/install rules are in
-[DESIGN.md](DESIGN.md).
+On macOS an unsigned download can be blocked the first time. If so, run `xattr -d com.apple.quarantine <file>` on it, then `install` again.
