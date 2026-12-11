@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
@@ -17,13 +18,16 @@ import (
 
 // fakeBlobs serves blobs from memory and counts fetches.
 type fakeBlobs struct {
+	mu      sync.Mutex // Apply fetches in parallel
 	data    map[string][]byte
 	fetches int
 }
 
 func (f *fakeBlobs) FetchBlob(_ context.Context, sha string, w io.Writer) error {
+	f.mu.Lock()
 	f.fetches++
 	d, ok := f.data[sha]
+	f.mu.Unlock()
 	if !ok {
 		return os.ErrNotExist
 	}
