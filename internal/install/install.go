@@ -15,10 +15,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/ccblaisdell/modpack-sync/internal/config"
-	"github.com/ccblaisdell/modpack-sync/internal/desktop"
 )
 
 // Runner runs an external command and returns its combined output.
@@ -31,9 +31,6 @@ func ExecRunner(name string, args ...string) ([]byte, error) {
 
 // LaunchLabel is the launchd label of the macOS autostart agent.
 const LaunchLabel = "com.packshare.app"
-
-// UIURL is the address of the Pack Share window.
-const UIURL = "http://" + desktop.Addr
 
 // Paths are every location install and uninstall touch.
 type Paths struct {
@@ -113,8 +110,14 @@ func ProgramName(goos string) string {
 	return "packshare"
 }
 
-// windowAppName is the windowless Windows build, used by the Startup shortcut.
+// windowAppName is the windowless Windows build, used by the Startup and menu shortcuts.
 const windowAppName = "packshare-app.exe"
+
+// launcherName is the macOS app bundle on the Desktop, and the old .webloc it replaces.
+const (
+	launcherName = "Pack Share.app"
+	oldWebLoc    = "Pack Share.webloc"
+)
 
 // Install copies the program, writes any settings given in opts, and sets up
 // autostart and the shortcuts. Progress lines go to out.
@@ -291,14 +294,63 @@ func installDarwin(p Paths, program string, run Runner, out io.Writer) error {
 
 	if p.Desktop != "" {
 		if _, err := os.Stat(p.Desktop); err == nil {
-			path := filepath.Join(p.Desktop, "Pack Share.webloc")
-			if err := os.WriteFile(path, []byte(WebLoc(UIURL)), 0o644); err != nil {
+			os.Remove(filepath.Join(p.Desktop, oldWebLoc)) // replaced by the app bundle
+			app := filepath.Join(p.Desktop, launcherName)
+			if err := writeLauncher(app, program); err != nil {
 				return err
 			}
-			fmt.Fprintln(out, "shortcut:", path)
+			fmt.Fprintln(out, "shortcut:", app)
 		}
 	}
 	return nil
+}
+
+// writeLauncher writes the Desktop app bundle that runs "<program> run --open".
+func writeLauncher(app, program string) error {
+	os.RemoveAll(app) // replace any earlier bundle cleanly
+	macOS := filepath.Join(app, "Contents", "MacOS")
+	if err := os.MkdirAll(macOS, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(LauncherPlist()), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(macOS, "PackShare"), []byte(LauncherScript(program)), 0o755)
+}
+
+// LauncherPlist is the Info.plist of the Desktop app. LSUIElement keeps it out of the Dock.
+func LauncherPlist() string {
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Pack Share</string>
+	<key>CFBundleDisplayName</key>
+	<string>Pack Share</string>
+	<key>CFBundleExecutable</key>
+	<string>PackShare</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.packshare.launcher</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSUIElement</key>
+	<true/>
+</dict>
+</plist>
+`
+}
+
+// LauncherScript is the app's executable: it runs the program and shows its window.
+func LauncherScript(program string) string {
+	return "#!/bin/sh\nexec " + shQuote(program) + " run --open\n"
+}
+
+// shQuote quotes s as one POSIX shell word.
+func shQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // LaunchAgentPlist is the launchd agent that runs "<program> run" at login and keeps it running.
@@ -332,24 +384,12 @@ func LaunchAgentPlist(program string) string {
 	return b.String()
 }
 
-// WebLoc is a macOS Internet location file that opens url in the browser.
-func WebLoc(url string) string {
-	return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>URL</key>
-	<string>` + xmlEscape(url) + `</string>
-</dict>
-</plist>
-`
-}
-
 func uninstallDarwin(p Paths, run Runner, out io.Writer) {
 	run("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", p.UID, LaunchLabel)) // stops it
 	removeFile(filepath.Join(p.LaunchAgents, LaunchLabel+".plist"), out)
 	if p.Desktop != "" {
-		removeFile(filepath.Join(p.Desktop, "Pack Share.webloc"), out)
+		removeAll(filepath.Join(p.Desktop, launcherName), out)
+		removeFile(filepath.Join(p.Desktop, oldWebLoc), out)
 	}
 }
 
@@ -369,7 +409,7 @@ func installWindows(p Paths, target string, run Runner, out io.Writer) error {
 	if err := os.MkdirAll(p.Startup, 0o755); err != nil {
 		return err
 	}
-	lnk := filepath.Join(p.Startup, "Pack Share.lnk")
+	lnk := filepath.Join(p.Startup, windowLnk)
 	if output, err := run("powershell", "-NoProfile", "-NonInteractive", "-Command",
 		startupShortcutScript(lnk, target, filepath.Dir(target))); err != nil {
 		return fmt.Errorf("creating the Startup shortcut: %w: %s", err, strings.TrimSpace(string(output)))
@@ -379,16 +419,20 @@ func installWindows(p Paths, target string, run Runner, out io.Writer) error {
 	if err := os.MkdirAll(p.StartMenu, 0o755); err != nil {
 		return err
 	}
-	menu := filepath.Join(p.StartMenu, "Pack Share.url")
-	if err := os.WriteFile(menu, []byte(URLFile(UIURL)), 0o644); err != nil {
-		return err
+	os.Remove(filepath.Join(p.StartMenu, oldURLFile)) // replaced by the .lnk below
+	menu := filepath.Join(p.StartMenu, windowLnk)
+	if output, err := run("powershell", "-NoProfile", "-NonInteractive", "-Command",
+		windowShortcutScript(menu, target, filepath.Dir(target))); err != nil {
+		return fmt.Errorf("creating the Start menu shortcut: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	fmt.Fprintln(out, "start menu:", menu)
 
 	if desktopDir != "" {
-		desk := filepath.Join(desktopDir, "Pack Share.url")
-		if err := os.WriteFile(desk, []byte(URLFile(UIURL)), 0o644); err != nil {
-			return err
+		os.Remove(filepath.Join(desktopDir, oldURLFile)) // replaced by the .lnk below
+		desk := filepath.Join(desktopDir, windowLnk)
+		if output, err := run("powershell", "-NoProfile", "-NonInteractive", "-Command",
+			windowShortcutScript(desk, target, filepath.Dir(target))); err != nil {
+			return fmt.Errorf("creating the Desktop shortcut: %w: %s", err, strings.TrimSpace(string(output)))
 		}
 		fmt.Fprintln(out, "shortcut:", desk)
 	}
@@ -411,21 +455,35 @@ func installWindows(p Paths, target string, run Runner, out io.Writer) error {
 	return nil
 }
 
-// startupShortcutScript builds the PowerShell that creates a hidden-window .lnk.
-// WindowStyle 7 is minimized, the closest a console-less launch gets.
+// windowLnk is the name of the Pack Share shortcut in the Start menu, Desktop and Startup folders.
+// oldURLFile is the internet shortcut an earlier version wrote there.
+const (
+	windowLnk  = "Pack Share.lnk"
+	oldURLFile = "Pack Share.url"
+)
+
+// startupShortcutScript builds the PowerShell that creates the Startup .lnk: it
+// runs "run" in a minimized window, the closest a console-less launch gets.
 func startupShortcutScript(lnk, target, workDir string) string {
-	return "$s = (New-Object -ComObject WScript.Shell).CreateShortcut(" + psQuote(lnk) + "); " +
-		"$s.TargetPath = " + psQuote(target) + "; " +
-		"$s.Arguments = 'run'; " +
-		"$s.WorkingDirectory = " + psQuote(workDir) + "; " +
-		"$s.WindowStyle = 7; " +
-		"$s.Description = 'Pack Share'; " +
-		"$s.Save()"
+	return shortcutScript(lnk, target, "run", workDir, 7)
 }
 
-// URLFile is a Windows internet shortcut that opens url.
-func URLFile(url string) string {
-	return "[InternetShortcut]\r\nURL=" + url + "\r\n"
+// windowShortcutScript builds the PowerShell that creates a Start menu or Desktop
+// .lnk: it runs "run --open", which shows the Pack Share window in a normal window.
+func windowShortcutScript(lnk, target, workDir string) string {
+	return shortcutScript(lnk, target, "run --open", workDir, 1)
+}
+
+// shortcutScript builds the PowerShell that creates a .lnk running target with args.
+// windowStyle is the WindowStyle of the shortcut: 1 normal, 7 minimized.
+func shortcutScript(lnk, target, args, workDir string, windowStyle int) string {
+	return "$s = (New-Object -ComObject WScript.Shell).CreateShortcut(" + psQuote(lnk) + "); " +
+		"$s.TargetPath = " + psQuote(target) + "; " +
+		"$s.Arguments = " + psQuote(args) + "; " +
+		"$s.WorkingDirectory = " + psQuote(workDir) + "; " +
+		"$s.WindowStyle = " + strconv.Itoa(windowStyle) + "; " +
+		"$s.Description = 'Pack Share'; " +
+		"$s.Save()"
 }
 
 // windowsDesktop returns the real Desktop folder, which may be redirected to OneDrive.
@@ -447,10 +505,12 @@ func psQuote(s string) string {
 func uninstallWindows(p Paths, run Runner, out io.Writer) {
 	run("powershell", "-NoProfile", "-NonInteractive", "-Command",
 		"Get-Process -Name packshare,packshare-app -ErrorAction SilentlyContinue | Stop-Process -Force")
-	removeFile(filepath.Join(p.Startup, "Pack Share.lnk"), out)
-	removeFile(filepath.Join(p.StartMenu, "Pack Share.url"), out)
+	removeFile(filepath.Join(p.Startup, windowLnk), out)
+	removeFile(filepath.Join(p.StartMenu, windowLnk), out)
+	removeFile(filepath.Join(p.StartMenu, oldURLFile), out)
 	if desktopDir, err := windowsDesktop(p, run); err == nil && desktopDir != "" {
-		removeFile(filepath.Join(desktopDir, "Pack Share.url"), out)
+		removeFile(filepath.Join(desktopDir, windowLnk), out)
+		removeFile(filepath.Join(desktopDir, oldURLFile), out)
 	}
 	removeFile(filepath.Join(p.AppDir, "packshare.exe.old"), out)
 	removeFile(filepath.Join(p.AppDir, windowAppName+".old"), out)
@@ -495,7 +555,7 @@ func installLinux(p Paths, program string, run Runner, out io.Writer) error {
 	if p.Desktop != "" {
 		if fi, err := os.Stat(p.Desktop); err == nil && fi.IsDir() {
 			link := filepath.Join(p.Desktop, "pack-share.desktop")
-			if err := os.WriteFile(link, []byte(LinkEntry(UIURL)), 0o755); err != nil {
+			if err := os.WriteFile(link, []byte(ShortcutEntry(program)), 0o755); err != nil {
 				return err
 			}
 			fmt.Fprintln(out, "shortcut:", link)
@@ -530,13 +590,15 @@ X-GNOME-Autostart-enabled=true
 `
 }
 
-// LinkEntry is a desktop-file link that opens url.
-func LinkEntry(url string) string {
+// ShortcutEntry is the Desktop launcher that runs "<program> run --open", which shows the window.
+func ShortcutEntry(program string) string {
 	return `[Desktop Entry]
-Type=Link
+Type=Application
 Name=Pack Share
-URL=` + url + `
-Icon=web-browser
+Exec=` + desktopQuote(program) + ` run --open
+Terminal=false
+Icon=applications-games
+Categories=Game;
 `
 }
 
@@ -579,4 +641,16 @@ func removeFile(path string, out io.Writer) {
 	default:
 		fmt.Fprintln(out, "could not remove", path+":", err)
 	}
+}
+
+// removeAll deletes a folder tree if it exists and says so, like removeFile.
+func removeAll(path string, out io.Writer) {
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err := os.RemoveAll(path); err != nil {
+		fmt.Fprintln(out, "could not remove", path+":", err)
+		return
+	}
+	fmt.Fprintln(out, "removed", path)
 }
