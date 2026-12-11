@@ -128,9 +128,19 @@ func TestDarwinInstallAndUninstall(t *testing.T) {
 		t.Errorf("no bootstrap call in %v", fr.calls)
 	}
 
-	webloc := mustRead(t, filepath.Join(p.Desktop, "Pack Share.webloc"))
-	if !strings.Contains(webloc, "<string>http://127.0.0.1:47800</string>") {
-		t.Errorf("webloc does not open the UI: %s", webloc)
+	app := filepath.Join(p.Desktop, "Pack Share.app")
+	if mustRead(t, filepath.Join(app, "Contents", "Info.plist")) != LauncherPlist() {
+		t.Error("Info.plist differs from LauncherPlist")
+	}
+	launcher := filepath.Join(app, "Contents", "MacOS", "PackShare")
+	if mustRead(t, launcher) != LauncherScript(dest) {
+		t.Error("launcher differs from LauncherScript")
+	}
+	if fi, err := os.Stat(launcher); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("launcher is not 0755: %v", err)
+	}
+	if !strings.Contains(mustRead(t, launcher), "exec '"+dest+"' run --open") {
+		t.Error("launcher does not run the program with --open")
 	}
 
 	cfg, err := config.Load(p.ConfigFile)
@@ -154,7 +164,7 @@ func TestDarwinInstallAndUninstall(t *testing.T) {
 	if err := Uninstall(p, fr.run, false, &out); err != nil {
 		t.Fatal(err)
 	}
-	if exists(filepath.Join(p.LaunchAgents, "com.packshare.app.plist")) || exists(filepath.Join(p.Desktop, "Pack Share.webloc")) {
+	if exists(filepath.Join(p.LaunchAgents, "com.packshare.app.plist")) || exists(app) {
 		t.Error("autostart or shortcut left behind")
 	}
 	if !fr.called("launchctl bootout gui/501/com.packshare.app") {
@@ -170,6 +180,36 @@ func TestDarwinInstallAndUninstall(t *testing.T) {
 	}
 	if exists(p.AppDir) || exists(p.ConfigFile) {
 		t.Error("purge left the program folder or config")
+	}
+}
+
+func TestDarwinReplacesOldWebLoc(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("path separators")
+	}
+	p, _ := testPaths(t, "darwin")
+	if err := os.MkdirAll(p.Desktop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldLoc := filepath.Join(p.Desktop, "Pack Share.webloc")
+	if err := os.WriteFile(oldLoc, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{}
+	if err := Install(p, Options{}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(oldLoc) {
+		t.Error("old Pack Share.webloc left behind")
+	}
+	if !exists(filepath.Join(p.Desktop, "Pack Share.app", "Contents", "MacOS", "PackShare")) {
+		t.Error("app bundle not written")
+	}
+	if err := Uninstall(p, fr.run, false, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(p.Desktop, "Pack Share.app")) {
+		t.Error("app bundle left behind")
 	}
 }
 
@@ -292,8 +332,11 @@ func TestLinuxWithSystemd(t *testing.T) {
 		t.Error("XDG autostart written although systemd is used")
 	}
 	link := mustRead(t, filepath.Join(p.Desktop, "pack-share.desktop"))
-	if link != LinkEntry(UIURL) || !strings.Contains(link, "Type=Link") || !strings.Contains(link, "URL=http://127.0.0.1:47800") {
+	if link != ShortcutEntry(dest) || !strings.Contains(link, "Type=Application") || !strings.Contains(link, "Exec="+dest+" run --open\n") {
 		t.Errorf("link = %s", link)
+	}
+	if fi, err := os.Stat(filepath.Join(p.Desktop, "pack-share.desktop")); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("desktop entry is not 0755: %v", err)
 	}
 
 	if err := Uninstall(p, fr.run, false, &bytes.Buffer{}); err != nil {
@@ -372,11 +415,11 @@ func TestWindowsInstallAndUninstall(t *testing.T) {
 
 	lnkScript := ""
 	for _, c := range fr.calls {
-		if strings.Contains(c, "WScript.Shell") {
+		if strings.Contains(c, "WScript.Shell") && strings.Contains(c, "CreateShortcut('"+filepath.Join(p.Startup, "Pack Share.lnk")+"')") {
 			lnkScript = c
 		}
 	}
-	for _, want := range []string{"WindowStyle = 7", "TargetPath = '" + appExe + "'", "Arguments = 'run'", "CreateShortcut('" + filepath.Join(p.Startup, "Pack Share.lnk") + "')"} {
+	for _, want := range []string{"WindowStyle = 7", "TargetPath = '" + appExe + "'", "Arguments = 'run';", "CreateShortcut('" + filepath.Join(p.Startup, "Pack Share.lnk") + "')"} {
 		if !strings.Contains(lnkScript, want) {
 			t.Errorf("Startup shortcut script missing %q: %s", want, lnkScript)
 		}
@@ -385,12 +428,30 @@ func TestWindowsInstallAndUninstall(t *testing.T) {
 		t.Errorf("service not started: %v", fr.calls)
 	}
 
-	wantURL := "[InternetShortcut]\r\nURL=http://127.0.0.1:47800\r\n"
-	if got := mustRead(t, filepath.Join(desktop, "Pack Share.url")); got != wantURL {
-		t.Errorf("desktop .url = %q", got)
+	for _, lnk := range []string{filepath.Join(desktop, "Pack Share.lnk"), filepath.Join(p.StartMenu, "Pack Share.lnk")} {
+		script := ""
+		for _, c := range fr.calls {
+			if strings.Contains(c, "WScript.Shell") && strings.Contains(c, "CreateShortcut('"+lnk+"')") {
+				script = c
+			}
+		}
+		for _, want := range []string{"TargetPath = '" + appExe + "'", "Arguments = 'run --open'", "WindowStyle = 1"} {
+			if !strings.Contains(script, want) {
+				t.Errorf("shortcut %s missing %q: %s", lnk, want, script)
+			}
+		}
 	}
-	if got := mustRead(t, filepath.Join(p.StartMenu, "Pack Share.url")); got != wantURL {
-		t.Errorf("start menu .url = %q", got)
+
+	// Earlier .url shortcuts are replaced.
+	oldDesk := filepath.Join(desktop, "Pack Share.url")
+	if err := os.WriteFile(oldDesk, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(p, Options{}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(oldDesk) {
+		t.Error("old Pack Share.url left behind after install")
 	}
 
 	// Uninstall removes autostart and shortcuts, keeps the program folder.
@@ -399,8 +460,10 @@ func TestWindowsInstallAndUninstall(t *testing.T) {
 	}
 	for _, path := range []string{
 		filepath.Join(p.Startup, "Pack Share.lnk"),
+		filepath.Join(p.StartMenu, "Pack Share.lnk"),
 		filepath.Join(p.StartMenu, "Pack Share.url"),
-		filepath.Join(desktop, "Pack Share.url"),
+		filepath.Join(desktop, "Pack Share.lnk"),
+		oldDesk,
 		old + ".old",
 	} {
 		if exists(path) {
@@ -449,9 +512,48 @@ func TestAutostartNeverOpensBrowser(t *testing.T) {
 	}
 }
 
-func TestWebLocContent(t *testing.T) {
-	got := WebLoc(UIURL)
-	if !strings.Contains(got, "<key>URL</key>\n\t<string>http://127.0.0.1:47800</string>") {
-		t.Errorf("webloc = %s", got)
+func TestLauncherText(t *testing.T) {
+	plist := LauncherPlist()
+	for _, want := range []string{
+		"<key>CFBundleName</key>\n\t<string>Pack Share</string>",
+		"<key>CFBundleExecutable</key>\n\t<string>PackShare</string>",
+		"<key>CFBundleIdentifier</key>\n\t<string>com.packshare.launcher</string>",
+		"<key>CFBundlePackageType</key>\n\t<string>APPL</string>",
+		"<key>LSUIElement</key>\n\t<true/>",
+	} {
+		if !strings.Contains(plist, want) {
+			t.Errorf("Info.plist missing %q", want)
+		}
+	}
+	if got := LauncherScript("/Apps/Pack Share/packshare"); got != "#!/bin/sh\nexec '/Apps/Pack Share/packshare' run --open\n" {
+		t.Errorf("LauncherScript = %q", got)
+	}
+	if got := LauncherScript("/x/it's/packshare"); got != "#!/bin/sh\nexec '/x/it'\\''s/packshare' run --open\n" {
+		t.Errorf("LauncherScript quoting = %q", got)
+	}
+}
+
+func TestShortcutScripts(t *testing.T) {
+	menu := windowShortcutScript(`C:\m\Pack Share.lnk`, `C:\a\packshare-app.exe`, `C:\a`)
+	for _, want := range []string{"Arguments = 'run --open'", "WindowStyle = 1", "TargetPath = 'C:\\a\\packshare-app.exe'"} {
+		if !strings.Contains(menu, want) {
+			t.Errorf("window shortcut missing %q: %s", want, menu)
+		}
+	}
+	startup := startupShortcutScript(`C:\s\Pack Share.lnk`, `C:\a\packshare-app.exe`, `C:\a`)
+	if !strings.Contains(startup, "Arguments = 'run';") || !strings.Contains(startup, "WindowStyle = 7") {
+		t.Errorf("startup shortcut = %s", startup)
+	}
+}
+
+func TestShortcutEntryContent(t *testing.T) {
+	got := ShortcutEntry("/home/a b/packshare")
+	for _, want := range []string{
+		"Type=Application\n", "Name=Pack Share\n", `Exec="/home/a b/packshare" run --open` + "\n",
+		"Terminal=false\n", "Icon=applications-games\n", "Categories=Game;\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ShortcutEntry missing %q: %s", want, got)
+		}
 	}
 }
