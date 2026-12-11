@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
+	"time"
 
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
@@ -36,8 +39,10 @@ func Apply(ctx context.Context, inst launcher.Instance, m manifest.Manifest, blo
 		return fmt.Errorf("reading %s: %w", StateFile, err)
 	}
 
-	// Add or replace. Downloads come first, so a failure leaves the old state in place.
+	// Work out what needs downloading, then fetch it in parallel. Downloads come
+	// first, so a failure leaves the old state in place.
 	wanted := make(map[string]bool, len(m.Files))
+	var todo []manifest.File
 	for _, f := range m.Files {
 		wanted[f.Path] = true
 		target := filepath.Join(inst.Dir, filepath.FromSlash(f.Path))
@@ -54,9 +59,10 @@ func Apply(ctx context.Context, inst launcher.Instance, m manifest.Manifest, blo
 				continue
 			}
 		}
-		if err := fetchFile(ctx, blobs, target, f); err != nil {
-			return fmt.Errorf("%s: %w", f.Path, err)
-		}
+		todo = append(todo, f)
+	}
+	if err := fetchAll(ctx, blobs, inst.Dir, todo, len(m.Files)); err != nil {
+		return err
 	}
 
 	// Delete only what this tool put there and the pack no longer contains.
@@ -83,6 +89,87 @@ func Apply(ctx context.Context, inst launcher.Instance, m manifest.Manifest, blo
 		}
 	}
 	return writeState(inst.Dir, State{PackID: m.PackID, Version: m.Version, Managed: managed})
+}
+
+// fetchWorkers is how many files download at once. Over wifi most of the time
+// for a small file goes on round trips, so several at once beat one at a time.
+const fetchWorkers = 6
+
+// fetchAll downloads todo into dir with fetchWorkers parallel workers. The first
+// error cancels the rest and is returned. It logs a per-file timing
+// and a summary, so a slow install can be diagnosed from packshare.log.
+func fetchAll(ctx context.Context, blobs BlobFetcher, dir string, todo []manifest.File, total int) error {
+	if len(todo) == 0 {
+		return nil
+	}
+	var bytes int64
+	for _, f := range todo {
+		bytes += f.Size
+	}
+	start := time.Now()
+	slog.Info("pack download started", "files", len(todo), "unchanged", total-len(todo), "bytes", bytes, "workers", fetchWorkers)
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+		done     int
+	)
+	jobs := make(chan manifest.File)
+	for i := 0; i < fetchWorkers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for f := range jobs {
+				t0 := time.Now()
+				target := filepath.Join(dir, filepath.FromSlash(f.Path))
+				err := fetchFile(ctx, blobs, target, f)
+				mu.Lock()
+				if err != nil {
+					if firstErr == nil {
+						firstErr = fmt.Errorf("%s: %w", f.Path, err)
+						cancel()
+					}
+				} else {
+					done++
+					d := time.Since(t0)
+					slog.Info("pack file downloaded", "path", f.Path, "bytes", f.Size, "ms", d.Milliseconds(),
+						"mbps", mbps(f.Size, d), "n", done, "of", len(todo))
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+feed:
+	for _, f := range todo {
+		select {
+		case jobs <- f:
+		case <-ctx.Done():
+			break feed
+		}
+	}
+	close(jobs)
+	wg.Wait()
+
+	if firstErr != nil {
+		return firstErr
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	d := time.Since(start)
+	slog.Info("pack download finished", "files", len(todo), "bytes", bytes, "ms", d.Milliseconds(), "mbps", mbps(bytes, d))
+	return nil
+}
+
+// mbps is the throughput of n bytes in d, in megabits per second.
+func mbps(n int64, d time.Duration) float64 {
+	if d <= 0 {
+		return 0
+	}
+	return float64(n) * 8 / 1e6 / d.Seconds()
 }
 
 // fetchFile downloads f to a temp file beside target, verifies it, and renames it into place.

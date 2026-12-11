@@ -3,10 +3,14 @@ package pack
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
@@ -271,5 +275,59 @@ func writeJSONObject(t *testing.T, path string, m map[string]any) {
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// slowBlobs wraps fakeBlobs and records how many fetches run at the same time.
+type slowBlobs struct {
+	*fakeBlobs
+	mu          sync.Mutex
+	cur, maxCur int
+}
+
+func (s *slowBlobs) FetchBlob(ctx context.Context, sha string, w io.Writer) error {
+	s.mu.Lock()
+	s.cur++
+	if s.cur > s.maxCur {
+		s.maxCur = s.cur
+	}
+	s.mu.Unlock()
+	time.Sleep(20 * time.Millisecond)
+	s.mu.Lock()
+	s.cur--
+	s.mu.Unlock()
+	return s.fakeBlobs.FetchBlob(ctx, sha, w)
+}
+
+func TestApplyFetchesInParallel(t *testing.T) {
+	dir := t.TempDir()
+	b := &fakeBlobs{}
+	files := map[string]string{}
+	for i := 0; i < 30; i++ {
+		files[fmt.Sprintf("mods/m%02d.jar", i)] = fmt.Sprintf("jar-%d", i)
+	}
+	m := buildManifest(t, b, manifest.LauncherModrinth, "pack1", 1, files)
+	s := &slowBlobs{fakeBlobs: b}
+	if err := Apply(context.Background(), modrinthInst(dir), m, s); err != nil {
+		t.Fatal(err)
+	}
+	sameTree(t, tree(t, dir), files)
+	if s.maxCur < 2 || s.maxCur > fetchWorkers {
+		t.Errorf("max concurrent fetches = %d, want between 2 and %d", s.maxCur, fetchWorkers)
+	}
+}
+
+func TestApplyParallelFailureKeepsOldState(t *testing.T) {
+	dir := t.TempDir()
+	b := &fakeBlobs{}
+	files := map[string]string{"mods/a.jar": "A", "mods/b.jar": "B", "mods/c.jar": "C"}
+	m := buildManifest(t, b, manifest.LauncherModrinth, "pack1", 1, files)
+	delete(b.data, m.Files[1].SHA256) // one blob missing on the server
+	err := Apply(context.Background(), modrinthInst(dir), m, b)
+	if err == nil {
+		t.Fatal("Apply succeeded with a missing blob")
+	}
+	if _, ok, _ := ReadState(dir); ok {
+		t.Error("state was written despite the failed download")
 	}
 }

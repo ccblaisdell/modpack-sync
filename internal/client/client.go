@@ -45,10 +45,14 @@ type Client struct {
 
 // New returns a client for baseURL, for example http://192.168.1.2:8765.
 func New(baseURL, token string) *Client {
+	// The default transport keeps only 2 idle connections per host, which would
+	// close and reopen connections constantly when files download in parallel.
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.MaxIdleConnsPerHost = 16
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Token:   token,
-		HTTP:    &http.Client{Timeout: 10 * time.Minute},
+		HTTP:    &http.Client{Timeout: 10 * time.Minute, Transport: tr},
 	}
 }
 
