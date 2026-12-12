@@ -188,3 +188,13 @@ func validPCIDForTest(id string) bool {
 	}
 	return true
 }
+
+func TestAutoUpdateDefaultsOn(t *testing.T) {
+	if !Defaults().AutoUpdateEnabled() {
+		t.Error("auto-update should be on by default")
+	}
+	off := false
+	if (Config{AutoUpdate: &off}).AutoUpdateEnabled() {
+		t.Error("auto_update false should turn it off")
+	}
+}

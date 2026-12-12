@@ -17,12 +17,16 @@ import (
 	"github.com/ccblaisdell/modpack-sync/internal/desktop"
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
 	"github.com/ccblaisdell/modpack-sync/internal/pack"
+	"github.com/ccblaisdell/modpack-sync/internal/version"
 )
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "packshare:", err)
 		os.Exit(1)
+	}
+	if restartRequested.Load() {
+		os.Exit(relaunch())
 	}
 }
 
@@ -36,11 +40,15 @@ func usage(w io.Writer) {
   packshare sync --server URL [--dry-run]
   packshare install [--server URL] [--publish-token T] [--fallback-server URL]...
   packshare uninstall [--purge]
+  packshare update           check for a newer release now and install it
+  packshare version
 
 --server and --token default to $PACKSHARE_SERVER and $PACKSHARE_PUBLISH_TOKEN.
 install copies packshare to a per-user folder, starts it at login, and adds a
 "Pack Share" shortcut to the window. --server, --publish-token and --fallback-server
 (repeatable or comma-separated) save into config.json.
+The app checks for updates by itself every few hours; set "auto_update": false in
+config.json to stop that.
 uninstall removes the autostart and shortcuts; --purge also removes the program and config.
 `)
 }
@@ -63,6 +71,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdInstall(args[1:], stdout)
 	case "uninstall":
 		return cmdUninstall(args[1:], stdout)
+	case "update":
+		return cmdUpdate(stdout)
+	case "version", "--version":
+		fmt.Fprintln(stdout, version.Version)
+		return nil
 	case "help", "-h", "--help":
 		usage(stdout)
 		return nil

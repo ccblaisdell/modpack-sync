@@ -222,6 +222,9 @@ func installedBody(r pack.SyncResult) string {
 
 // notify shows a notification without holding up the sync loop: on Windows the
 // toast runs through PowerShell, which can take many seconds or hang.
+// Notify shows a desktop notification, without blocking.
+func (s *Service) Notify(body string) { s.notify(body) }
+
 func (s *Service) notify(body string) {
 	s.opts.Logger.Info("notify", "body", body)
 	s.notifyWG.Add(1)

@@ -25,6 +25,7 @@ import (
 func cmdRun(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	openUI := fs.Bool("open", false, "open the default browser to the Pack Share window")
+	restarted := fs.Bool("restarted", false, "started by an update: wait for the old copy to release the port")
 	cfgFlag := fs.String("config", "", "config file (default: the user config folder)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -49,6 +50,10 @@ func cmdRun(args []string, stdout io.Writer) error {
 
 	url := "http://" + desktop.Addr
 	ln, err := net.Listen("tcp", desktop.Addr)
+	for wait := 0; err != nil && *restarted && wait < 30; wait++ {
+		time.Sleep(500 * time.Millisecond) // the copy that updated us is still exiting
+		ln, err = net.Listen("tcp", desktop.Addr)
+	}
 	if err != nil {
 		if desktop.UIRunning(url) {
 			// Autostart runs "run" at every login, so a second copy must not open a
@@ -89,6 +94,16 @@ func cmdRun(args []string, stdout io.Writer) error {
 		<-ctx.Done()
 		srv.Shutdown(context.Background())
 	}()
+
+	if cfg.AutoUpdateEnabled() {
+		if u, err := newUpdater(); err == nil && u != nil {
+			go u.Loop(ctx, 2*time.Minute, 6*time.Hour, slog.Default(), func(v string) {
+				svc.Notify("Updated to version " + v + ". Restarting.")
+				restartRequested.Store(true)
+				stop()
+			})
+		}
+	}
 
 	// Windows notification-area icon. It stops with ctx; wait briefly for it to
 	// remove its icon so a ghost does not linger until the pointer passes over it.

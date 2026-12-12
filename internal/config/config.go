@@ -32,7 +32,12 @@ type Config struct {
 	// PCName is the name other PCs show for this one. It defaults to the hostname
 	// and can be edited here.
 	PCName string `json:"pc_name"`
+	// AutoUpdate turns off the automatic update check when set to false. Unset means on.
+	AutoUpdate *bool `json:"auto_update,omitempty"`
 }
+
+// AutoUpdateEnabled reports whether the app should update itself.
+func (c Config) AutoUpdateEnabled() bool { return c.AutoUpdate == nil || *c.AutoUpdate }
 
 // Defaults returns the settings used when the file is missing. Load fills in
 // the PC identity, which Defaults leaves empty.
