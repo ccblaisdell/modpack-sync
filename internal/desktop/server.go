@@ -3,6 +3,7 @@ package desktop
 import (
 	_ "embed"
 	"encoding/json"
+	"github.com/ccblaisdell/modpack-sync/internal/icon"
 	"net/http"
 )
 
@@ -42,6 +43,7 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 		h.origins["http://"+host] = true
 	}
 	h.mux.HandleFunc("GET /{$}", h.index)
+	h.mux.HandleFunc("GET /favicon.png", favicon)
 	h.mux.HandleFunc("GET /api/state", h.state)
 	h.mux.HandleFunc("GET /api/details", h.details)
 	h.mux.HandleFunc("GET /api/icon", h.icon)
@@ -201,4 +203,11 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// favicon serves the Pack Share logo, which the app window uses as its icon.
+func favicon(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.Write(icon.PNG(256))
 }
