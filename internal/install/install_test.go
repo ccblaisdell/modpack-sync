@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ccblaisdell/modpack-sync/internal/config"
+	"github.com/ccblaisdell/modpack-sync/internal/icon"
 )
 
 // fakeRunner records every command and never runs one.
@@ -142,6 +143,12 @@ func TestDarwinInstallAndUninstall(t *testing.T) {
 	if !strings.Contains(mustRead(t, launcher), "exec '"+dest+"' run --open") {
 		t.Error("launcher does not run the program with --open")
 	}
+	if mustRead(t, filepath.Join(app, "Contents", "Resources", "AppIcon.icns")) != string(icon.ICNS) {
+		t.Error("AppIcon.icns is not the logo icon")
+	}
+	if !strings.Contains(LauncherPlist(), "<key>CFBundleIconFile</key>\n\t<string>AppIcon</string>") {
+		t.Error("Info.plist does not reference AppIcon")
+	}
 
 	cfg, err := config.Load(p.ConfigFile)
 	if err != nil {
@@ -210,6 +217,70 @@ func TestDarwinReplacesOldWebLoc(t *testing.T) {
 	}
 	if exists(filepath.Join(p.Desktop, "Pack Share.app")) {
 		t.Error("app bundle left behind")
+	}
+}
+
+func TestDarwinUpdatesBundleInAppFolderWithoutDesktopCopy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("path separators")
+	}
+	p, root := testPaths(t, "darwin")
+	if err := os.MkdirAll(p.Desktop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	apps := filepath.Join(root, "Applications")
+	existing := filepath.Join(apps, "Pack Share.app")
+	if err := os.MkdirAll(filepath.Join(existing, "Contents", "MacOS"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(existing, "Contents", "Info.plist"), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p.AppFolders = []string{apps}
+	fr := &fakeRunner{}
+	if err := Install(p, Options{}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if mustRead(t, filepath.Join(existing, "Contents", "Info.plist")) != LauncherPlist() {
+		t.Error("bundle in the app folder was not updated")
+	}
+	if mustRead(t, filepath.Join(existing, "Contents", "Resources", "AppIcon.icns")) != string(icon.ICNS) {
+		t.Error("bundle in the app folder has no icon")
+	}
+	if exists(filepath.Join(p.Desktop, "Pack Share.app")) {
+		t.Error("a Desktop copy was made although the app already exists in an app folder")
+	}
+
+	if err := Uninstall(p, fr.run, false, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(existing) {
+		t.Error("bundle in the app folder left behind after uninstall")
+	}
+}
+
+func TestDarwinFindsBundleOnDesktopWhenNotInAppFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("path separators")
+	}
+	p, root := testPaths(t, "darwin")
+	if err := os.MkdirAll(p.Desktop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p.AppFolders = []string{filepath.Join(root, "Applications")} // does not exist
+	desk := filepath.Join(p.Desktop, "Pack Share.app")
+	if err := os.MkdirAll(desk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{}
+	if err := Install(p, Options{}, fr.run, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if mustRead(t, filepath.Join(desk, "Contents", "Info.plist")) != LauncherPlist() {
+		t.Error("Desktop bundle was not updated")
+	}
+	if exists(filepath.Join(root, "Applications", "Pack Share.app")) {
+		t.Error("a bundle was created in a missing app folder")
 	}
 }
 
@@ -331,9 +402,19 @@ func TestLinuxWithSystemd(t *testing.T) {
 	if exists(filepath.Join(p.Autostart, "packshare.desktop")) {
 		t.Error("XDG autostart written although systemd is used")
 	}
+	iconPath := filepath.Join(p.AppDir, "packshare.png")
+	if mustRead(t, iconPath) != string(icon.PNG(256)) {
+		t.Error("packshare.png is not the 256 px logo")
+	}
+	if fi, err := os.Stat(iconPath); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Errorf("icon is not 0644: %v", err)
+	}
 	link := mustRead(t, filepath.Join(p.Desktop, "pack-share.desktop"))
-	if link != ShortcutEntry(dest) || !strings.Contains(link, "Type=Application") || !strings.Contains(link, "Exec="+dest+" run --open\n") {
+	if link != ShortcutEntry(dest, iconPath) || !strings.Contains(link, "Type=Application") || !strings.Contains(link, "Exec="+dest+" run --open\n") {
 		t.Errorf("link = %s", link)
+	}
+	if !strings.Contains(link, "Icon="+iconPath+"\n") {
+		t.Errorf("desktop entry does not reference the logo: %s", link)
 	}
 	if fi, err := os.Stat(filepath.Join(p.Desktop, "pack-share.desktop")); err != nil || fi.Mode().Perm() != 0o755 {
 		t.Errorf("desktop entry is not 0755: %v", err)
@@ -413,13 +494,18 @@ func TestWindowsInstallAndUninstall(t *testing.T) {
 		t.Error("windowless build not copied")
 	}
 
+	icoPath := filepath.Join(p.AppDir, "packshare.ico")
+	if mustRead(t, icoPath) != string(icon.ICO) {
+		t.Error("packshare.ico is not the logo icon")
+	}
+
 	lnkScript := ""
 	for _, c := range fr.calls {
 		if strings.Contains(c, "WScript.Shell") && strings.Contains(c, "CreateShortcut('"+filepath.Join(p.Startup, "Pack Share.lnk")+"')") {
 			lnkScript = c
 		}
 	}
-	for _, want := range []string{"WindowStyle = 7", "TargetPath = '" + appExe + "'", "Arguments = 'run';", "CreateShortcut('" + filepath.Join(p.Startup, "Pack Share.lnk") + "')"} {
+	for _, want := range []string{"WindowStyle = 7", "TargetPath = '" + appExe + "'", "Arguments = 'run';", "CreateShortcut('" + filepath.Join(p.Startup, "Pack Share.lnk") + "')", "IconLocation = '" + icoPath + "'"} {
 		if !strings.Contains(lnkScript, want) {
 			t.Errorf("Startup shortcut script missing %q: %s", want, lnkScript)
 		}
@@ -435,7 +521,7 @@ func TestWindowsInstallAndUninstall(t *testing.T) {
 				script = c
 			}
 		}
-		for _, want := range []string{"TargetPath = '" + appExe + "'", "Arguments = 'run --open'", "WindowStyle = 1"} {
+		for _, want := range []string{"TargetPath = '" + appExe + "'", "Arguments = 'run --open'", "WindowStyle = 1", "IconLocation = '" + icoPath + "'"} {
 			if !strings.Contains(script, want) {
 				t.Errorf("shortcut %s missing %q: %s", lnk, want, script)
 			}
@@ -498,7 +584,7 @@ func TestAutostartNeverOpensBrowser(t *testing.T) {
 		"plist":         LaunchAgentPlist("/x/packshare"),
 		"systemd":       SystemdUnit("/x/packshare"),
 		"xdg autostart": AutostartEntry("/x/packshare"),
-		"startup lnk":   startupShortcutScript(`C:\s\Pack Share.lnk`, `C:\a\packshare-app.exe`, `C:\a`),
+		"startup lnk":   startupShortcutScript(`C:\s\Pack Share.lnk`, `C:\a\packshare-app.exe`, `C:\a`, `C:\a\packshare.ico`),
 	} {
 		if strings.Contains(text, "--open") || strings.Contains(text, "OpenURL") {
 			t.Errorf("%s opens a browser at login: %s", name, text)
@@ -507,7 +593,7 @@ func TestAutostartNeverOpensBrowser(t *testing.T) {
 			t.Errorf("%s does not run the app: %s", name, text)
 		}
 	}
-	if !strings.Contains(startupShortcutScript("l", "t", "d"), "$s.Arguments = 'run'") {
+	if !strings.Contains(startupShortcutScript("l", "t", "d", "i"), "$s.Arguments = 'run'") {
 		t.Error("Startup shortcut does not pass run")
 	}
 }
@@ -534,23 +620,26 @@ func TestLauncherText(t *testing.T) {
 }
 
 func TestShortcutScripts(t *testing.T) {
-	menu := windowShortcutScript(`C:\m\Pack Share.lnk`, `C:\a\packshare-app.exe`, `C:\a`)
-	for _, want := range []string{"Arguments = 'run --open'", "WindowStyle = 1", "TargetPath = 'C:\\a\\packshare-app.exe'"} {
+	menu := windowShortcutScript(`C:\m\Pack Share.lnk`, `C:\a\packshare-app.exe`, `C:\a`, `C:\a\packshare.ico`)
+	for _, want := range []string{"Arguments = 'run --open'", "WindowStyle = 1", "TargetPath = 'C:\\a\\packshare-app.exe'", "IconLocation = 'C:\\a\\packshare.ico'"} {
 		if !strings.Contains(menu, want) {
 			t.Errorf("window shortcut missing %q: %s", want, menu)
 		}
 	}
-	startup := startupShortcutScript(`C:\s\Pack Share.lnk`, `C:\a\packshare-app.exe`, `C:\a`)
+	startup := startupShortcutScript(`C:\s\Pack Share.lnk`, `C:\a\packshare-app.exe`, `C:\a`, `C:\a\packshare.ico`)
 	if !strings.Contains(startup, "Arguments = 'run';") || !strings.Contains(startup, "WindowStyle = 7") {
 		t.Errorf("startup shortcut = %s", startup)
+	}
+	if !strings.Contains(startup, "IconLocation = 'C:\\a\\packshare.ico'") {
+		t.Errorf("startup shortcut has no icon: %s", startup)
 	}
 }
 
 func TestShortcutEntryContent(t *testing.T) {
-	got := ShortcutEntry("/home/a b/packshare")
+	got := ShortcutEntry("/home/a b/packshare", "/home/a b/packshare.png")
 	for _, want := range []string{
 		"Type=Application\n", "Name=Pack Share\n", `Exec="/home/a b/packshare" run --open` + "\n",
-		"Terminal=false\n", "Icon=applications-games\n", "Categories=Game;\n",
+		"Terminal=false\n", "Icon=/home/a b/packshare.png\n", "Categories=Game;\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("ShortcutEntry missing %q: %s", want, got)

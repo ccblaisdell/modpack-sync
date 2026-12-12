@@ -17,6 +17,7 @@ import (
 
 	"github.com/ccblaisdell/modpack-sync/internal/config"
 	"github.com/ccblaisdell/modpack-sync/internal/desktop"
+	"github.com/ccblaisdell/modpack-sync/internal/tray"
 )
 
 // cmdRun starts the Pack Share app: the background sync loop and the local UI.
@@ -87,6 +88,28 @@ func cmdRun(args []string, stdout io.Writer) error {
 	go func() {
 		<-ctx.Done()
 		srv.Shutdown(context.Background())
+	}()
+
+	// Windows notification-area icon. It stops with ctx; wait briefly for it to
+	// remove its icon so a ghost does not linger until the pointer passes over it.
+	trayDone := make(chan struct{})
+	go func() {
+		defer close(trayDone)
+		err := tray.Run(ctx, tray.Menu{
+			Open:    func() { _ = desktop.OpenURL(url) },
+			SyncNow: svc.SyncNow,
+			Quit:    stop,
+		})
+		if err != nil {
+			slog.Warn("no tray icon", "err", err)
+		}
+	}()
+	defer func() {
+		stop()
+		select {
+		case <-trayDone:
+		case <-time.After(2 * time.Second):
+		}
 	}()
 	if *openUI {
 		if err := desktop.OpenURL(url); err != nil {

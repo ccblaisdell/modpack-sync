@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/ccblaisdell/modpack-sync/internal/config"
+	"github.com/ccblaisdell/modpack-sync/internal/icon"
 )
 
 // Runner runs an external command and returns its combined output.
@@ -34,17 +35,18 @@ const LaunchLabel = "com.packshare.app"
 
 // Paths are every location install and uninstall touch.
 type Paths struct {
-	GOOS         string // runtime.GOOS on a real run
-	Exe          string // the program being installed; it is copied from here
-	AppDir       string // per-user program folder
-	ConfigFile   string // config.json
-	LaunchAgents string // macOS: ~/Library/LaunchAgents
-	UID          int    // macOS: the user ID for launchctl's gui/<uid> domain
-	Desktop      string // the Desktop folder; "" on Windows means ask PowerShell
-	StartMenu    string // Windows: the Start menu Programs folder
-	Startup      string // Windows: the Startup folder
-	SystemdUser  string // Linux: ~/.config/systemd/user
-	Autostart    string // Linux: ~/.config/autostart
+	GOOS         string   // runtime.GOOS on a real run
+	Exe          string   // the program being installed; it is copied from here
+	AppDir       string   // per-user program folder
+	ConfigFile   string   // config.json
+	LaunchAgents string   // macOS: ~/Library/LaunchAgents
+	UID          int      // macOS: the user ID for launchctl's gui/<uid> domain
+	AppFolders   []string // macOS: folders that may already hold "Pack Share.app", checked before Desktop
+	Desktop      string   // the Desktop folder; "" on Windows means ask PowerShell
+	StartMenu    string   // Windows: the Start menu Programs folder
+	Startup      string   // Windows: the Startup folder
+	SystemdUser  string   // Linux: ~/.config/systemd/user
+	Autostart    string   // Linux: ~/.config/autostart
 }
 
 // Options are the settings to write into config.json. A nil field is left as it is.
@@ -77,6 +79,7 @@ func DefaultPaths(goos string) (Paths, error) {
 	case "darwin":
 		p.AppDir = filepath.Join(home, "Library", "Application Support", "PackShare")
 		p.LaunchAgents = filepath.Join(home, "Library", "LaunchAgents")
+		p.AppFolders = []string{"/Applications", filepath.Join(home, "Applications")}
 	case "windows":
 		local := os.Getenv("LOCALAPPDATA")
 		if local == "" {
@@ -295,30 +298,61 @@ func installDarwin(p Paths, program string, run Runner, out io.Writer) error {
 	if p.Desktop != "" {
 		if _, err := os.Stat(p.Desktop); err == nil {
 			os.Remove(filepath.Join(p.Desktop, oldWebLoc)) // replaced by the app bundle
-			app := filepath.Join(p.Desktop, launcherName)
-			if err := writeLauncher(app, program); err != nil {
-				return err
-			}
-			fmt.Fprintln(out, "shortcut:", app)
 		}
+	}
+	// An existing bundle is updated where it lives (for example in /Applications);
+	// only when there is none is a new one made on the Desktop.
+	app := findLauncher(p)
+	if app == "" && p.Desktop != "" {
+		if _, err := os.Stat(p.Desktop); err == nil {
+			app = filepath.Join(p.Desktop, launcherName)
+		}
+	}
+	if app != "" {
+		if err := writeLauncher(app, program); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "shortcut:", app)
 	}
 	return nil
 }
 
-// writeLauncher writes the Desktop app bundle that runs "<program> run --open".
+// findLauncher returns the first existing "Pack Share.app" in AppFolders, then on
+// the Desktop, or "" when there is none.
+func findLauncher(p Paths) string {
+	for _, dir := range append(append([]string{}, p.AppFolders...), p.Desktop) {
+		if dir == "" {
+			continue
+		}
+		app := filepath.Join(dir, launcherName)
+		if fi, err := os.Stat(app); err == nil && fi.IsDir() {
+			return app
+		}
+	}
+	return ""
+}
+
+// writeLauncher writes the app bundle that runs "<program> run --open".
 func writeLauncher(app, program string) error {
 	os.RemoveAll(app) // replace any earlier bundle cleanly
 	macOS := filepath.Join(app, "Contents", "MacOS")
+	resources := filepath.Join(app, "Contents", "Resources")
 	if err := os.MkdirAll(macOS, 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(resources, 0o755); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(LauncherPlist()), 0o644); err != nil {
 		return err
 	}
+	if err := os.WriteFile(filepath.Join(resources, "AppIcon.icns"), icon.ICNS, 0o644); err != nil {
+		return err
+	}
 	return os.WriteFile(filepath.Join(macOS, "PackShare"), []byte(LauncherScript(program)), 0o755)
 }
 
-// LauncherPlist is the Info.plist of the Desktop app. LSUIElement keeps it out of the Dock.
+// LauncherPlist is the Info.plist of the app bundle. LSUIElement keeps it out of the Dock.
 func LauncherPlist() string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -336,6 +370,8 @@ func LauncherPlist() string {
 	<string>APPL</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>LSUIElement</key>
 	<true/>
 </dict>
@@ -387,8 +423,12 @@ func LaunchAgentPlist(program string) string {
 func uninstallDarwin(p Paths, run Runner, out io.Writer) {
 	run("launchctl", "bootout", fmt.Sprintf("gui/%d/%s", p.UID, LaunchLabel)) // stops it
 	removeFile(filepath.Join(p.LaunchAgents, LaunchLabel+".plist"), out)
+	for _, dir := range append(append([]string{}, p.AppFolders...), p.Desktop) {
+		if dir != "" {
+			removeAll(filepath.Join(dir, launcherName), out)
+		}
+	}
 	if p.Desktop != "" {
-		removeAll(filepath.Join(p.Desktop, launcherName), out)
 		removeFile(filepath.Join(p.Desktop, oldWebLoc), out)
 	}
 }
@@ -406,12 +446,16 @@ func installWindows(p Paths, target string, run Runner, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	icoPath := filepath.Join(p.AppDir, windowIcon)
+	if err := os.WriteFile(icoPath, icon.ICO, 0o644); err != nil {
+		return fmt.Errorf("writing the icon: %w", err)
+	}
 	if err := os.MkdirAll(p.Startup, 0o755); err != nil {
 		return err
 	}
 	lnk := filepath.Join(p.Startup, windowLnk)
 	if output, err := run("powershell", "-NoProfile", "-NonInteractive", "-Command",
-		startupShortcutScript(lnk, target, filepath.Dir(target))); err != nil {
+		startupShortcutScript(lnk, target, filepath.Dir(target), icoPath)); err != nil {
 		return fmt.Errorf("creating the Startup shortcut: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	fmt.Fprintln(out, "autostart:", lnk)
@@ -422,7 +466,7 @@ func installWindows(p Paths, target string, run Runner, out io.Writer) error {
 	os.Remove(filepath.Join(p.StartMenu, oldURLFile)) // replaced by the .lnk below
 	menu := filepath.Join(p.StartMenu, windowLnk)
 	if output, err := run("powershell", "-NoProfile", "-NonInteractive", "-Command",
-		windowShortcutScript(menu, target, filepath.Dir(target))); err != nil {
+		windowShortcutScript(menu, target, filepath.Dir(target), icoPath)); err != nil {
 		return fmt.Errorf("creating the Start menu shortcut: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	fmt.Fprintln(out, "start menu:", menu)
@@ -431,7 +475,7 @@ func installWindows(p Paths, target string, run Runner, out io.Writer) error {
 		os.Remove(filepath.Join(desktopDir, oldURLFile)) // replaced by the .lnk below
 		desk := filepath.Join(desktopDir, windowLnk)
 		if output, err := run("powershell", "-NoProfile", "-NonInteractive", "-Command",
-			windowShortcutScript(desk, target, filepath.Dir(target))); err != nil {
+			windowShortcutScript(desk, target, filepath.Dir(target), icoPath)); err != nil {
 			return fmt.Errorf("creating the Desktop shortcut: %w: %s", err, strings.TrimSpace(string(output)))
 		}
 		fmt.Fprintln(out, "shortcut:", desk)
@@ -457,31 +501,35 @@ func installWindows(p Paths, target string, run Runner, out io.Writer) error {
 
 // windowLnk is the name of the Pack Share shortcut in the Start menu, Desktop and Startup folders.
 // oldURLFile is the internet shortcut an earlier version wrote there.
+// windowIcon is the icon file in the program folder that the shortcuts point at.
 const (
 	windowLnk  = "Pack Share.lnk"
 	oldURLFile = "Pack Share.url"
+	windowIcon = "packshare.ico"
 )
 
 // startupShortcutScript builds the PowerShell that creates the Startup .lnk: it
 // runs "run" in a minimized window, the closest a console-less launch gets.
-func startupShortcutScript(lnk, target, workDir string) string {
-	return shortcutScript(lnk, target, "run", workDir, 7)
+func startupShortcutScript(lnk, target, workDir, icon string) string {
+	return shortcutScript(lnk, target, "run", workDir, icon, 7)
 }
 
 // windowShortcutScript builds the PowerShell that creates a Start menu or Desktop
 // .lnk: it runs "run --open", which shows the Pack Share window in a normal window.
-func windowShortcutScript(lnk, target, workDir string) string {
-	return shortcutScript(lnk, target, "run --open", workDir, 1)
+func windowShortcutScript(lnk, target, workDir, icon string) string {
+	return shortcutScript(lnk, target, "run --open", workDir, icon, 1)
 }
 
-// shortcutScript builds the PowerShell that creates a .lnk running target with args.
-// windowStyle is the WindowStyle of the shortcut: 1 normal, 7 minimized.
-func shortcutScript(lnk, target, args, workDir string, windowStyle int) string {
+// shortcutScript builds the PowerShell that creates a .lnk running target with args,
+// showing the icon file at icon. windowStyle is the WindowStyle of the shortcut:
+// 1 normal, 7 minimized.
+func shortcutScript(lnk, target, args, workDir, icon string, windowStyle int) string {
 	return "$s = (New-Object -ComObject WScript.Shell).CreateShortcut(" + psQuote(lnk) + "); " +
 		"$s.TargetPath = " + psQuote(target) + "; " +
 		"$s.Arguments = " + psQuote(args) + "; " +
 		"$s.WorkingDirectory = " + psQuote(workDir) + "; " +
 		"$s.WindowStyle = " + strconv.Itoa(windowStyle) + "; " +
+		"$s.IconLocation = " + psQuote(icon) + "; " +
 		"$s.Description = 'Pack Share'; " +
 		"$s.Save()"
 }
@@ -518,6 +566,9 @@ func uninstallWindows(p Paths, run Runner, out io.Writer) {
 
 // ---- Linux ----
 
+// linuxIcon is the logo PNG in the program folder that the application entry points at.
+const linuxIcon = "packshare.png"
+
 // systemdAvailable reports whether a systemd user manager answers.
 func systemdAvailable(run Runner) bool {
 	_, err := run("systemctl", "--user", "show-environment")
@@ -525,6 +576,13 @@ func systemdAvailable(run Runner) bool {
 }
 
 func installLinux(p Paths, program string, run Runner, out io.Writer) error {
+	if err := os.MkdirAll(p.AppDir, 0o755); err != nil {
+		return err
+	}
+	iconPath := filepath.Join(p.AppDir, linuxIcon)
+	if err := os.WriteFile(iconPath, icon.PNG(256), 0o644); err != nil {
+		return fmt.Errorf("writing the icon: %w", err)
+	}
 	if systemdAvailable(run) {
 		if err := os.MkdirAll(p.SystemdUser, 0o755); err != nil {
 			return err
@@ -555,7 +613,7 @@ func installLinux(p Paths, program string, run Runner, out io.Writer) error {
 	if p.Desktop != "" {
 		if fi, err := os.Stat(p.Desktop); err == nil && fi.IsDir() {
 			link := filepath.Join(p.Desktop, "pack-share.desktop")
-			if err := os.WriteFile(link, []byte(ShortcutEntry(program)), 0o755); err != nil {
+			if err := os.WriteFile(link, []byte(ShortcutEntry(program, iconPath)), 0o755); err != nil {
 				return err
 			}
 			fmt.Fprintln(out, "shortcut:", link)
@@ -591,13 +649,14 @@ X-GNOME-Autostart-enabled=true
 }
 
 // ShortcutEntry is the Desktop launcher that runs "<program> run --open", which shows the window.
-func ShortcutEntry(program string) string {
+// icon is the absolute path of the logo image.
+func ShortcutEntry(program, icon string) string {
 	return `[Desktop Entry]
 Type=Application
 Name=Pack Share
 Exec=` + desktopQuote(program) + ` run --open
 Terminal=false
-Icon=applications-games
+Icon=` + icon + `
 Categories=Game;
 `
 }
