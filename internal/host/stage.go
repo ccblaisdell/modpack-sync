@@ -33,10 +33,27 @@ type Staged struct {
 	Files int
 }
 
+// StageOption tunes Stage.
+type StageOption func(*stageOptions)
+
+type stageOptions struct {
+	cacheDir string
+}
+
+// WithCache makes Stage read files from the content-addressed cache in dir,
+// and fetch missing ones into it.
+func WithCache(dir string) StageOption {
+	return func(o *stageOptions) { o.cacheDir = dir }
+}
+
 // Stage downloads every non-excluded synced file of m into a staging directory
 // inside dataDir, verifying each file's SHA-256 and size. On error nothing in
 // dataDir changes.
-func Stage(ctx context.Context, dataDir string, m manifest.Manifest, blobs BlobSource, ex Excludes) (*Staged, error) {
+func Stage(ctx context.Context, dataDir string, m manifest.Manifest, blobs BlobSource, ex Excludes, opts ...StageOption) (*Staged, error) {
+	var o stageOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	if err := m.Validate(); err != nil {
 		return nil, fmt.Errorf("manifest: %w", err)
 	}
@@ -78,13 +95,26 @@ func Stage(ctx context.Context, dataDir string, m manifest.Manifest, blobs BlobS
 			s.roots = append(s.roots, root)
 		}
 		dst := filepath.Join(dir, filepath.FromSlash(f.Path))
-		if err := fetchFile(ctx, blobs, f, dst); err != nil {
+		if err := stageFile(ctx, blobs, f, dst, o.cacheDir); err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Path, err)
 		}
 		s.Files++
 	}
 	ok = true
 	return s, nil
+}
+
+// stageFile puts one file at dst. With a cache, the file comes from the cache
+// and is copied; without one it is fetched directly.
+func stageFile(ctx context.Context, blobs BlobSource, f manifest.File, dst, cacheDir string) error {
+	if cacheDir == "" {
+		return fetchFile(ctx, blobs, f, dst)
+	}
+	src, err := cachedBlob(ctx, blobs, f, cacheDir)
+	if err != nil {
+		return err
+	}
+	return copyFile(src, dst)
 }
 
 // fetchFile writes one blob to dst and checks its size and SHA-256.

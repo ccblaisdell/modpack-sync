@@ -82,6 +82,13 @@ func (h *Host) Sync(ctx context.Context, packID string, version int) (State, err
 		m, err = h.Source.LatestManifest(ctx, packID)
 	} else {
 		m, err = h.Source.Manifest(ctx, packID, version)
+		// A version the host has seen before can be installed or rolled back
+		// to from its saved copy, with the server down.
+		if err != nil {
+			if local, lerr := h.loadManifest(packID, version); lerr == nil {
+				m, err = local, nil
+			}
+		}
 	}
 	if err != nil {
 		return State{}, fmt.Errorf("fetch %s: %w", packID, err)
@@ -106,7 +113,7 @@ func (h *Host) Sync(ctx context.Context, packID string, version int) (State, err
 	if err := h.saveManifest(m); err != nil {
 		return State{}, err
 	}
-	staged, err := Stage(ctx, h.dataDir(), m, h.Source, ex)
+	staged, err := Stage(ctx, h.dataDir(), m, h.Source, ex, WithCache(h.cacheDir()))
 	if err != nil {
 		return State{}, fmt.Errorf("download %s v%d: %w", packID, m.Version, err)
 	}
@@ -143,6 +150,8 @@ func (h *Host) Sync(ctx context.Context, packID string, version int) (State, err
 	if err := h.commitRunning(ctx, s); err != nil {
 		return s, fmt.Errorf("start server: %w", err)
 	}
+	// Best effort: a failed prune only leaves unused files in the cache.
+	_ = h.pruneCache()
 	return s, nil
 }
 
