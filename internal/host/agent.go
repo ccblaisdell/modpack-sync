@@ -59,6 +59,8 @@ type Agent struct {
 //	POST /api/command {command}       run a server console command, returns the reply (token)
 //	GET  /api/console?lines=N         recent server log (token)
 //	GET  /api/players                 players online (open)
+//	GET  /api/access                  whitelist, ops and bans (open)
+//	POST /api/access {action, name}   whitelist_add, whitelist_remove, op, deop, ban, pardon (token)
 //	GET  /api/mods                    mods of the running pack and whether they are excluded (open)
 //	POST /api/mods/exclude {path, excluded}  change the server copy at the next sync (token)
 //
@@ -78,6 +80,8 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /api/command", a.write(a.handleCommand))
 	mux.HandleFunc("GET /api/console", a.write(a.handleConsole))
 	mux.HandleFunc("GET /api/players", a.handlePlayers)
+	mux.HandleFunc("GET /api/access", a.handleAccess)
+	mux.HandleFunc("POST /api/access", a.write(a.handleAccessChange))
 	mux.HandleFunc("GET /api/mods", a.handleMods)
 	mux.HandleFunc("POST /api/mods/exclude", a.write(a.handleExclude))
 	return mux
@@ -499,4 +503,34 @@ func (a *Agent) handleExclude(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeHostJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *Agent) handleAccess(w http.ResponseWriter, r *http.Request) {
+	acc, err := a.Host.ListAccess()
+	if err != nil {
+		writeHostError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, acc)
+}
+
+func (a *Agent) handleAccessChange(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"`
+		Name   string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	out, err := a.Host.ChangeAccess(r.Context(), req.Action, req.Name)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrNotRunning) {
+			status = http.StatusConflict
+		}
+		writeHostError(w, status, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]string{"output": out})
 }

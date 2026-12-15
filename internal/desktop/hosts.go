@@ -461,3 +461,49 @@ func (s *Service) HostSetExcluded(ctx context.Context, hostID, path string, excl
 	}
 	return hostError(rec, resp)
 }
+
+// HostAccessList is who is whitelisted, opped and banned on a host.
+type HostAccessList struct {
+	Whitelist []string `json:"whitelist"`
+	Ops       []string `json:"ops"`
+	Banned    []string `json:"banned"`
+}
+
+// HostAccess returns a host's whitelist, ops and bans.
+func (s *Service) HostAccess(ctx context.Context, hostID string) (HostAccessList, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return HostAccessList{}, err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/access", nil, "", false, hostHTTP)
+	if err != nil {
+		return HostAccessList{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return HostAccessList{}, hostError(rec, resp)
+	}
+	var out HostAccessList
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return HostAccessList{}, err
+	}
+	return out, nil
+}
+
+// HostAccessChange runs a whitelist, op or ban change on a host's running server.
+func (s *Service) HostAccessChange(ctx context.Context, hostID, action, name string) error {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]string{"action": action, "name": name})
+	resp, err := s.callHost(ctx, rec, http.MethodPost, "/api/access", bytes.NewReader(body), "application/json", true, hostHTTP)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	return hostError(rec, resp)
+}
