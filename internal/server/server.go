@@ -84,6 +84,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("PUT /api/pcs/{pc_id}/mods/{instance_key}", s.handlePutMods)
 	s.mux.HandleFunc("GET /api/pcs/{pc_id}/mods/{instance_key}", s.handleGetMods)
 	s.mux.HandleFunc("GET /api/pcs", s.handleListPCs)
+	s.mux.HandleFunc("PUT /api/hosts/{host_id}", s.handlePutHost)
+	s.mux.HandleFunc("GET /api/hosts", s.handleListHosts)
 	s.mux.HandleFunc("POST /api/requests", s.handleCreateRequest)
 	s.mux.HandleFunc("GET /api/requests", s.handleListRequests)
 	s.mux.HandleFunc("PATCH /api/requests/{id}", s.handlePatchRequest)
