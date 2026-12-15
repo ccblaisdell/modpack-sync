@@ -387,6 +387,10 @@ func (h *Host) stopServer(ctx context.Context) error {
 	if !h.composeExists() {
 		return nil
 	}
+	// A paused server ignores the stop signal until it runs again, so wake it first.
+	if h.Paused() {
+		h.Runner.Run(ctx, h.Cfg.Root, "docker", "exec", h.Cfg.ContainerName, "pkill", "-CONT", "java")
+	}
 	_, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "compose", "-f", h.composeFile(), "stop")
 	return err
 }

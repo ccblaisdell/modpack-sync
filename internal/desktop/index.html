@@ -134,6 +134,7 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .host-search input { flex: 1; }
 .connect { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
 .connect code { color: var(--ink); }
+.host-update { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; color: var(--wait); font-size: 14px; margin-top: 6px; }
 .host-cmd input { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .host-mod-list { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
 .host-mod { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
@@ -1729,6 +1730,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
 
   function hostStatus(h) {
     if (!h.online) return { text: "Offline", cls: "bad" };
+    if (h.state === "running" && h.metrics && h.metrics.paused) return { text: "Asleep (wakes when someone joins)", cls: "ok" };
     if (h.state === "running") return { text: "Running", cls: "ok" };
     if (h.state === "absent") return { text: "Not set up", cls: "warn" };
     return { text: "Stopped", cls: "warn" };
@@ -1742,6 +1744,22 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       el("div", { class: "host-pack", text: h.pack_name ? (h.pack_name + " · v" + h.version) : "No pack yet" })
     ];
     lines.push(el("div", { class: "host-busy", text: "World: " + (h.world || "world") }));
+    var newer = newerPack(h);
+    if (newer) {
+      lines.push(el("div", { class: "host-update" }, [
+        el("span", { text: "Version " + newer.version + " of " + newer.name + " is out (the server runs v" + h.version + "). " }),
+        (function () {
+          var b = el("button", { type: "button", text: "Update server to v" + newer.version });
+          b.disabled = !canAct || !h.online || !!h.busy;
+          b.addEventListener("click", function () {
+            confirmWithPlayers(h.host_id, "Update the server to v" + newer.version + " and restart it?").then(function (ok) {
+              if (ok) hostAction(h.host_id, "sync", h.pack_id, newer.version);
+            });
+          });
+          return b;
+        })()
+      ]));
+    }
     var connect = connectAddress(h.url);
     if (connect) lines.push(connectLine(connect));
     var gauges = gaugeLine(h.metrics);
@@ -1751,7 +1769,8 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     if (!h.online) lines.push(el("div", { class: "host-busy", text: "Last seen " + ago(h.last_seen) }));
     var btns = ["start", "stop", "restart"].map(function (op) {
       var b = el("button", { type: "button", class: op === "start" ? "" : "secondary", text: hostLabels[op] });
-      b.disabled = !canAct;
+      // Start is only useful when the server is down; Stop and Restart only when it is up.
+      b.disabled = !canAct || (op === "start" && h.state === "running") || (op !== "start" && h.state !== "running");
       b.addEventListener("click", function () {
         if (op === "start") { hostAction(h.host_id, op, "", 0); return; }
         var q = op === "stop" ? "Stop the server?" : "Restart the server?";
@@ -2333,6 +2352,14 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     });
   });
 
+  // newerPack returns the published version of the server's pack when it is ahead of the server.
+  function newerPack(h) {
+    if (!h.pack_id || !lastState) return null;
+    var p = (lastState.packs || []).filter(function (x) { return x.pack_id === h.pack_id; })[0];
+    if (!p || !(p.version > (h.version || 0))) return null;
+    return p;
+  }
+
   // connectAddress is the Minecraft address players type: the host's machine on the Minecraft port.
   function connectAddress(url) {
     try { return new URL(url).hostname + ":25565"; } catch (e) { return ""; }
@@ -2356,7 +2383,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
   function gaugeLine(m) {
     if (!m) return null;
     var parts = [];
-    if (m.container === "running") {
+    if (m.container === "running" && !m.paused) {
       parts.push({ text: "TPS " + (m.tps ? m.tps.toFixed(1) : "–"), cls: m.tps && m.tps < 18 ? "warn" : "" });
       if (m.container_mem_bytes) parts.push({ text: "Server RAM " + fmtBytes(m.container_mem_bytes) });
     }

@@ -37,7 +37,7 @@ const usage = `usage:
   packshare-host serve --url http://HOST:8766 [--addr :8766] [--name "Minecraft (MBP)"] [--host-id mbp2015] [--server URL[,URL...]] [--root DIR] [--token-file FILE]
 
 --server defaults to $PACKSHARE_SERVER. --root defaults to /srv/packshare-host.
-serve needs a publish token: $PACKSHARE_PUBLISH_TOKEN, or the first line of --token-file (default <root>/token).
+serve needs two tokens. The host token (for PC apps) comes from $PACKSHARE_HOST_TOKEN or --token-file (default <root>/host-token). The publish token (to report to the Pack Share server) comes from $PACKSHARE_PUBLISH_TOKEN or <root>/publish-token.
 Client-only files go in <root>/excludes/<pack_id>.json as {"paths": ["mods/x-*.jar"]}.
 `
 
@@ -144,7 +144,7 @@ func cmdServe(args []string, stdout io.Writer) error {
 	name := fs.String("name", "Minecraft host", "name shown in the Pack Share app")
 	hostID := fs.String("host-id", "mbp2015", "ID on the Pack Share server")
 	servers := fs.String("server", os.Getenv("PACKSHARE_SERVER"), "Pack Share server URL, comma-separated for fallbacks")
-	tokenFile := fs.String("token-file", "", "file holding the publish token (default <root>/token)")
+	tokenFile := fs.String("token-file", "", "file holding the host token (default <root>/host-token)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -154,12 +154,16 @@ func cmdServe(args []string, stdout io.Writer) error {
 	if *servers == "" {
 		return errors.New("serve needs --server or $PACKSHARE_SERVER")
 	}
-	token, err := loadToken(*tokenFile, c.root)
+	token, err := loadSecret("PACKSHARE_HOST_TOKEN", *tokenFile, filepath.Join(c.root, "host-token"), "host token")
+	if err != nil {
+		return err
+	}
+	publish, err := loadSecret("PACKSHARE_PUBLISH_TOKEN", "", filepath.Join(c.root, "publish-token"), "publish token")
 	if err != nil {
 		return err
 	}
 	h := newHost(c, *servers)
-	pool := client.NewPool(splitURLs(*servers), token)
+	pool := client.NewPool(splitURLs(*servers), publish)
 	agent := &host.Agent{
 		Host:   h,
 		HostID: *hostID,
@@ -190,17 +194,18 @@ func cmdServe(args []string, stdout io.Writer) error {
 	return err
 }
 
-// loadToken reads the publish token from $PACKSHARE_PUBLISH_TOKEN or a file.
-func loadToken(file, root string) (string, error) {
-	if t := strings.TrimSpace(os.Getenv("PACKSHARE_PUBLISH_TOKEN")); t != "" {
+// loadSecret reads a token from an environment variable, or else from file (or
+// defaultFile when file is empty).
+func loadSecret(env, file, defaultFile, what string) (string, error) {
+	if t := strings.TrimSpace(os.Getenv(env)); t != "" {
 		return t, nil
 	}
 	if file == "" {
-		file = filepath.Join(root, "token")
+		file = defaultFile
 	}
 	b, err := os.ReadFile(file)
 	if err != nil {
-		return "", fmt.Errorf("no publish token: set PACKSHARE_PUBLISH_TOKEN or create %s", file)
+		return "", fmt.Errorf("no %s: set %s or create %s", what, env, file)
 	}
 	t := strings.TrimSpace(string(b))
 	if t == "" {

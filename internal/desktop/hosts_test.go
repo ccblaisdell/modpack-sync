@@ -116,9 +116,9 @@ func TestStateListsHosts(t *testing.T) {
 	}
 }
 
-func TestHostActionNeedsPublishToken(t *testing.T) {
+func TestHostActionNeedsHostToken(t *testing.T) {
 	r := newRig(t)
-	r.svc.opts.Config.PublishToken = ""
+	r.svc.opts.Config.HostToken = ""
 	if err := r.svc.HostAction(r.ctx, "mbp2015", "start", "", 0); err == nil {
 		t.Error("want error without a publish token")
 	}
