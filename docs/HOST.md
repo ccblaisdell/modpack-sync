@@ -27,7 +27,8 @@ ROOT/
   excludes/PACK.json        client-only mods left out of the server
   worlds/PACK/NAME/         saved worlds per pack
   backups/                  archives made before swaps and on schedule
-  manifests/                copies of synced manifests (for the mod list)
+  manifests/                copies of every synced manifest (for the mod list, and for installs without the server)
+  cache/                    pack files by SHA-256 (see Day-to-day operation)
   incoming/                 temporary space for uploads and restores
 ```
 
@@ -73,6 +74,8 @@ systemctl --user daemon-reload && systemctl --user enable --now packshare-host.s
 
 `--host-id` is the name the host reports under on the Pack Share server. Use a short lowercase name with hyphens.
 
+The API listens on all interfaces on port 8766 by default (`--addr :8766`). RCON is published on localhost only. To keep the API off the LAN, either allow port 8766 only on the Tailscale interface in the host's firewall, or pass the Tailscale address to the service: `--addr TAILSCALE_ADDRESS:8766`.
+
 Then start a pack from a PC (Minecraft server panel → Run on the server), or from the host:
 
 ```
@@ -88,7 +91,9 @@ packshare-host-bin sync --root ROOT --server http://PACK_SHARE_SERVER:8765 --pac
 
 The host token is the only thing that lets a PC change the server, so keep it out of shared folders. To rotate it, write a new `host-token`, restart the host service, and update `host_token` on each PC. A PC with the old value gets "missing or wrong token" until it is updated.
 
-On Windows, write `config.json` without a byte-order mark, because the app's JSON parser rejects one and then exits with code 1. PowerShell's `Set-Content -Encoding UTF8` adds one on Windows PowerShell 5.
+Each control PC also pins the host's address in its `config.json` under `host_urls` (host ID to URL). The PC saves the address the Pack Share server gives the first time it sees the host, and then sends the host token only to that address. If the host moves, the PC reports "moved from ... to ..." and refuses to connect. If the move is expected, edit that host's entry in `host_urls` on the PC.
+
+On Windows, a `config.json` without a byte-order mark is preferred. The app now accepts one with a BOM, but writing without it avoids the question. PowerShell's `Set-Content -Encoding UTF8` adds a BOM on Windows PowerShell 5.
 
 ## Updating the host
 
@@ -127,7 +132,11 @@ Only one operation runs at a time. A second write returns 409 with the running o
 - **Switching packs** saves the running world under the old pack, backs it up, then loads the new pack's most recent world, or starts a new world if it has none.
 - **Switching worlds** saves the running world and backs it up first.
 - **Restore** makes a new saved world from a backup. It does not change the running world; switch to it when you want to.
-- **Backups** run daily (14 kept per pack). "Back up now" is in the Worlds panel. Backups before switches are kept too.
+- **Stopping** gives the server up to 2 minutes to save the world (`stop_grace_period: 2m` in `compose.yaml`). Docker kills the server only after that.
+- **Backups** run daily. The newest 14 scheduled backups are kept, across all packs, and older scheduled ones are deleted. "Back up now" is in the Worlds panel. Backups taken before switches are not pruned.
+- **Downloads** of the running world save it first, so the zip is current. The server flushes and pauses world writes for the copy when RCON answers.
+- **Pack files are cached** under `ROOT/cache/`, by SHA-256. A re-sync of the same version downloads nothing. A version the host has run before, including a rollback, installs from the cache and its saved manifest, so it works while the Pack Share server is down. Unused files are pruned after each successful sync. Saved manifests are never pruned, so the cache keeps every version the host has run.
+- **Metrics**: TPS is read with RCON for NeoForge and Forge packs. Fabric and Quilt have no built-in TPS command, so the gauge shows a dash.
 - **Daily restart** is off until you turn it on. At the set time it waits up to 2 hours for players to leave, then restarts.
 - **Auto-pause** sleeps the server 10 minutes after the last player leaves. A status ping or a join wakes it in a few seconds. Sleeping frees CPU, but not memory, because the Java process stays resident.
 - **Auto-follow** applies a newer published version when the server is empty, or at the daily restart time if players are still online. It waits 10 minutes for the server to report healthy. If it does not, the host restores the previous version and marks the bad one as failed. Pin a pack from the host card to stop following.
@@ -142,4 +151,5 @@ Only one operation runs at a time. A second write returns 409 with the running o
 - **"the server is asleep"** when using the console: a player's connection or a status ping wakes it. Try again in a few seconds.
 - **Sync fails after the download**: the host restores the previous version when the server does not come up healthy. Check `docker logs packshare-mc` and the host's log (`journalctl --user -u packshare-host`).
 - **No gauges or events**: the first sample arrives about 30 seconds after the host starts.
-- **Stop or Restart hangs**: a paused server ignores the stop signal until it is woken, so the host wakes it first. A stop can still take up to a minute while the world saves.
+- **Stop or Restart hangs**: a paused server ignores the stop signal until it is woken, so the host wakes it first. A stop can take up to 2 minutes while the world saves, because the container waits `stop_grace_period` before Docker kills it.
+- **"X moved from ... to ..."** in the app: the host's registry address differs from the `host_urls` pin on this PC. If the move is expected, update `host_urls` in the PC's `config.json`. Otherwise, check the host's address first, since the host token goes only to the pinned address.
