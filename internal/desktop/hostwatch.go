@@ -30,12 +30,14 @@ type HostMetrics struct {
 	FollowUpdates     bool      `json:"follow_updates"`
 }
 
-// HostEvent is one alert from a host.
+// HostEvent is one alert or action from a host. Kind "action" is a write a PC
+// asked for; Actor names that PC.
 type HostEvent struct {
-	ID   int       `json:"id"`
-	At   time.Time `json:"at"`
-	Kind string    `json:"kind"`
-	Text string    `json:"text"`
+	ID    int       `json:"id"`
+	At    time.Time `json:"at"`
+	Kind  string    `json:"kind"`
+	Actor string    `json:"actor,omitempty"`
+	Text  string    `json:"text"`
 }
 
 // hostFeedMax is how many recent events are kept per host for the server feed.
@@ -167,9 +169,13 @@ func (s *Service) pollHost(ctx context.Context, hostID, name string) {
 	}
 	feed, added := mergeHostEvents(s.hw.events[hostID], fresh)
 	s.hw.events[hostID] = feed
-	// The first poll fills the feed but announces nothing.
+	// The first poll fills the feed but announces nothing. Actions are not
+	// announced: they would notify every PC, including the one that asked.
 	if known {
 		for _, e := range added {
+			if e.Kind == "action" {
+				continue
+			}
 			announce = append(announce, name+": "+e.Text)
 		}
 	}

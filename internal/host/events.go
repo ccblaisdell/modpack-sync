@@ -9,10 +9,11 @@ import (
 
 // Event is something the PC app should tell people about.
 type Event struct {
-	ID   int       `json:"id"`
-	At   time.Time `json:"at"`
-	Kind string    `json:"kind"` // stopped, restart-loop, joined, left, disk-low
-	Text string    `json:"text"`
+	ID    int       `json:"id"`
+	At    time.Time `json:"at"`
+	Kind  string    `json:"kind"` // stopped, restart-loop, joined, left, disk-low, action
+	Actor string    `json:"actor,omitempty"`
+	Text  string    `json:"text"`
 }
 
 const (
@@ -119,9 +120,21 @@ func (w *watch) note(at time.Time, kind, text string) {
 	w.add(at, kind, text)
 }
 
+// noteAction records a write a PC asked for. text starts with the actor's name.
+func (w *watch) noteAction(at time.Time, actor, text string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.push(Event{At: at, Kind: "action", Actor: actor, Text: text})
+}
+
 func (w *watch) add(at time.Time, kind, text string) {
+	w.push(Event{At: at, Kind: kind, Text: text})
+}
+
+func (w *watch) push(e Event) {
 	w.nextID++
-	w.events = append(w.events, Event{ID: w.nextID, At: at, Kind: kind, Text: text})
+	e.ID = w.nextID
+	w.events = append(w.events, e)
 	if len(w.events) > maxEvents {
 		w.events = w.events[len(w.events)-maxEvents:]
 	}
