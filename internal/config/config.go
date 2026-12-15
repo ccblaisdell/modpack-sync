@@ -38,6 +38,9 @@ type Config struct {
 	PCName string `json:"pc_name"`
 	// AutoUpdate turns off the automatic update check when set to false. Unset means on.
 	AutoUpdate *bool `json:"auto_update,omitempty"`
+	// HostURLs pins each Minecraft host's address (host ID -> base URL), trusted
+	// on first use. The host token is only sent to the pinned address.
+	HostURLs map[string]string `json:"host_urls,omitempty"`
 }
 
 // AutoUpdateEnabled reports whether the app should update itself.

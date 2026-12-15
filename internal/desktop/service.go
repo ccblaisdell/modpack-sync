@@ -43,6 +43,9 @@ type Options struct {
 	Running    func(instDir string) (bool, error)
 	AppRunning func() (bool, error)
 	Logger     *slog.Logger
+	// SaveConfig writes the config to disk, for settings the app records itself,
+	// such as a host's pinned address. Nil keeps those in memory only.
+	SaveConfig func(config.Config) error
 }
 
 // Service is the background loop plus the state the UI reads.
@@ -69,6 +72,9 @@ type Service struct {
 
 	// hw holds each Minecraft host's latest metrics and the alerts already shown.
 	hw hostWatch
+
+	// pinMu guards opts.Config.HostURLs, the host addresses pinned on first use.
+	pinMu sync.Mutex
 }
 
 // New returns a Service. It does not start the loop; call Run.

@@ -11,7 +11,92 @@ import (
 	"testing"
 
 	"github.com/ccblaisdell/modpack-sync/internal/client"
+	"github.com/ccblaisdell/modpack-sync/internal/config"
 )
+
+func (f *fakeHost) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+func TestHostURLPinnedOnFirstUse(t *testing.T) {
+	r := newRig(t)
+	var saved []config.Config
+	r.svc.opts.SaveConfig = func(c config.Config) error {
+		saved = append(saved, c)
+		return nil
+	}
+	fh := &fakeHost{}
+	hostSrv := httptest.NewServer(fh)
+	t.Cleanup(hostSrv.Close)
+	registerHost(t, r, "mbp2015", hostSrv.URL)
+
+	if err := r.svc.HostAction(r.ctx, "mbp2015", "restart", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 1 || saved[0].HostURLs["mbp2015"] != hostSrv.URL {
+		t.Fatalf("saved configs = %+v, want one with host_urls[mbp2015] = %s", saved, hostSrv.URL)
+	}
+	if got := r.svc.opts.Config.HostURLs["mbp2015"]; got != hostSrv.URL {
+		t.Errorf("in-memory pin = %q, want %q", got, hostSrv.URL)
+	}
+}
+
+func TestHostURLChangeIsRefused(t *testing.T) {
+	r := newRig(t)
+	fh := &fakeHost{}
+	hostSrv := httptest.NewServer(fh)
+	t.Cleanup(hostSrv.Close)
+	registerHost(t, r, "mbp2015", hostSrv.URL)
+	if err := r.svc.HostAction(r.ctx, "mbp2015", "restart", "", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// The registry now points at another machine, which must not get the host token.
+	evil := &fakeHost{}
+	evilSrv := httptest.NewServer(evil)
+	t.Cleanup(evilSrv.Close)
+	registerHost(t, r, "mbp2015", evilSrv.URL)
+
+	err := r.svc.HostAction(r.ctx, "mbp2015", "restart", "", 0)
+	if err == nil {
+		t.Fatal("HostAction to a changed address succeeded, want refusal")
+	}
+	for _, want := range []string{hostSrv.URL, evilSrv.URL, "host_urls"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
+	}
+	if n := evil.count(); n != 0 {
+		t.Errorf("changed address got %d requests, want 0", n)
+	}
+}
+
+func TestHostURLMatchingPinWorks(t *testing.T) {
+	r := newRig(t)
+	saves := 0
+	r.svc.opts.SaveConfig = func(config.Config) error {
+		saves++
+		return nil
+	}
+	fh := &fakeHost{}
+	hostSrv := httptest.NewServer(fh)
+	t.Cleanup(hostSrv.Close)
+	registerHost(t, r, "mbp2015", hostSrv.URL)
+
+	for i := 0; i < 2; i++ {
+		if err := r.svc.HostAction(r.ctx, "mbp2015", "restart", "", 0); err != nil {
+			t.Fatalf("call %d: %v", i+1, err)
+		}
+	}
+	if n := fh.count(); n != 2 {
+		t.Errorf("host got %d calls, want 2", n)
+	}
+	if saves != 1 {
+		t.Errorf("config saved %d times, want 1 (only at first use)", saves)
+	}
+}
 
 // fakeHost records what the PC app sends it and answers with a canned status.
 type fakeHost struct {

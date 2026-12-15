@@ -106,9 +106,44 @@ func (s *Service) hostTarget(ctx context.Context, hostID string) (client.HostRec
 		if !strings.HasPrefix(r.URL, "http://") && !strings.HasPrefix(r.URL, "https://") {
 			return r, fmt.Errorf("%s has a bad address", r.Name)
 		}
+		if err := s.checkHostURL(hostID, r); err != nil {
+			return client.HostRecord{}, err
+		}
 		return r, nil
 	}
 	return client.HostRecord{}, fmt.Errorf("no host named %q", hostID)
+}
+
+// checkHostURL enforces trust on first use for a host's address. The host token
+// must only go to the address this PC first saw, so a registry change to a new
+// address is refused until host_urls in config.json is updated by hand. A host
+// with no pinned address gets the one the registry gives now, saved to disk when
+// SaveConfig is set.
+func (s *Service) checkHostURL(hostID string, rec client.HostRecord) error {
+	s.pinMu.Lock()
+	defer s.pinMu.Unlock()
+	if pinned, ok := s.opts.Config.HostURLs[hostID]; ok {
+		if pinned != rec.URL {
+			return fmt.Errorf("%s moved from %s to %s; if that is expected, update host_urls in config.json", rec.Name, pinned, rec.URL)
+		}
+		return nil
+	}
+	// Copy the map so the caller's Config is not changed under it.
+	pins := make(map[string]string, len(s.opts.Config.HostURLs)+1)
+	for id, u := range s.opts.Config.HostURLs {
+		pins[id] = u
+	}
+	pins[hostID] = rec.URL
+	if s.opts.SaveConfig != nil {
+		cfg := s.opts.Config
+		cfg.HostURLs = pins
+		if err := s.opts.SaveConfig(cfg); err != nil {
+			return fmt.Errorf("cannot save the pinned address for %s: %w", rec.Name, err)
+		}
+	}
+	// Only this field is written: other goroutines read the rest of the config.
+	s.opts.Config.HostURLs = pins
+	return nil
 }
 
 // callHost sends one request to a host and returns its response. Writes carry the

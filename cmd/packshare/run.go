@@ -83,7 +83,12 @@ func cmdRun(args []string, stdout io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	svc := desktop.New(desktop.Options{Config: cfg, ImportsDir: imports, Logger: slog.Default()})
+	svc := desktop.New(desktop.Options{
+		Config:     cfg,
+		ImportsDir: imports,
+		Logger:     slog.Default(),
+		SaveConfig: func(c config.Config) error { return config.Save(cfgPath, c) },
+	})
 	go svc.Run(ctx)
 
 	srv := &http.Server{
