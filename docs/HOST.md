@@ -8,7 +8,7 @@ Examples use placeholders: `HOST` is the host's name or Tailscale address, `ROOT
 
 - Linux with Docker and the Compose plugin. Tested on Ubuntu Server with an Intel CPU, 16 GB RAM and 8 threads.
 - Tailscale on the host and on the PCs that control it.
-- The Pack Share server reachable from the host (the Home Assistant Pi on the LAN or over Tailscale).
+- The Pack Share server runs on the same home server, reached at `http://127.0.0.1:8765` from the host.
 - Java 21 is supplied by the container. The server is started with `EULA=TRUE`, so the host operator accepts the Minecraft EULA.
 
 ## Layout on the host
@@ -40,7 +40,7 @@ On the build machine:
 make host    # writes dist/packshare-host-linux-amd64
 ```
 
-Copy it to the host and set up the two token files. Generate the host token once, and copy the publish token from the Pi (`/share/packshare/publish-token` on the Home Assistant host):
+Copy it to the host and set up the two token files. Generate the host token once, and copy the publish token from the Pack Share server's data folder (`publish-token` in it):
 
 ```
 scp dist/packshare-host-linux-amd64 HOST:packshare-host-bin
@@ -59,7 +59,7 @@ After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]
-ExecStart=%h/packshare-host-bin serve --root %h/packshare-host --addr :8766 --url http://HOST:8766 --name "Minecraft host" --host-id HOST_ID --server http://PACK_SHARE_SERVER:8765
+ExecStart=%h/packshare-host-bin serve --root %h/packshare-host --addr :8766 --url http://HOST:8766 --name "Minecraft host" --host-id HOST_ID --server http://127.0.0.1:8765
 Restart=on-failure
 RestartSec=10
 
@@ -79,14 +79,14 @@ The API listens on all interfaces on port 8766 by default (`--addr :8766`). RCON
 Then start a pack from a PC (Minecraft server panel → Run on the server), or from the host:
 
 ```
-packshare-host-bin sync --root ROOT --server http://PACK_SHARE_SERVER:8765 --pack PACK
+packshare-host-bin sync --root ROOT --server http://127.0.0.1:8765 --pack PACK
 ```
 
 ## Tokens
 
 | Token | Where it lives | Used for |
 | --- | --- | --- |
-| Publish token | Pi, and `ROOT/publish-token` on the host | The host reports its status to the Pack Share server. Also lets PCs publish packs. |
+| Publish token | Home server, and `ROOT/publish-token` on the host | The host reports its status to the Pack Share server. Also lets PCs publish packs. |
 | Host token | `ROOT/host-token` on the host, and `host_token` in each control PC's `config.json` | Every write to the host API: start, stop, sync, worlds, console, access, settings, schedule, follow. |
 
 The host token is the only thing that lets a PC change the server, so keep it out of shared folders. To rotate it, write a new `host-token`, restart the host service, and update `host_token` on each PC. A PC with the old value gets "missing or wrong token" until it is updated.

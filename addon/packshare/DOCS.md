@@ -1,8 +1,16 @@
 # Pack Share
 
-Stores published modpack versions on this Home Assistant machine. Each PC that
-builds a pack publishes it here, and the other PCs pick up new versions from
-this server.
+This add-on runs the Pack Share server inside Home Assistant. It runs in one of
+two modes, set by the `replica_of` option.
+
+- **Main server** (`replica_of` empty): stores published modpack versions here.
+  Each PC that builds a pack publishes it to this server, and the other PCs pick
+  up new versions from it. The recommended main server is a home server that runs
+  next to the Minecraft host (see the project README).
+- **Replica** (`replica_of` set): a read-only backup of the main server. It
+  mirrors the main server every 5 minutes, and refuses every write with a 503.
+  PCs fall back to it when the main server is down: they can still read and
+  download packs, but cannot publish.
 
 ## Options
 
@@ -11,13 +19,15 @@ this server.
   written to `/share/packshare/publish-token`.
 - **notify_target**: optional Home Assistant notify service to message on each
   publish, without the `notify.` prefix. Empty by default, because the PCs show
-  their own notifications. A `packshare_published` event is always fired.
+  their own notifications. A `packshare_published` event is always fired. Both
+  only work while the server runs in this add-on, so they do nothing on a home
+  server.
 - **replica_of**: optional URL of the main Pack Share server, for example
-  `http://packshare.example.test:8765`. When set, this server is a read-only backup. It
-  mirrors the main server every 5 minutes (packs, blobs, PCs and hosts), and
-  refuses every write with 503. PCs fall back to it when the main server is
-  down: they can still read and download packs, but cannot publish. Empty by
-  default.
+  `http://SERVER_LAN_ADDRESS:8765`. When set, this add-on is a replica. Empty by
+  default, which makes it a main server.
+
+Set options in the app's **Configuration** tab. Options written through the
+Supervisor API replace all of them, so include the existing values.
 
 ## Where things live
 
