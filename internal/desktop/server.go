@@ -67,6 +67,8 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("POST /api/host/access", h.guard(h.hostAccessChange))
 	h.mux.HandleFunc("POST /api/host/backup", h.guard(h.hostBackup))
 	h.mux.HandleFunc("POST /api/host/restore", h.guard(h.hostRestore))
+	h.mux.HandleFunc("GET /api/host/crash-reports", h.hostCrashList)
+	h.mux.HandleFunc("GET /api/host/crash-report", h.hostCrashRead)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.hosts[r.Host] {
 			http.Error(w, "unknown host", http.StatusForbidden)
@@ -241,7 +243,7 @@ func (h *uiHandler) hostConsole(w http.ResponseWriter, r *http.Request) {
 	if lines <= 0 {
 		lines = 200
 	}
-	text, err := h.svc.HostConsole(r.Context(), r.URL.Query().Get("host_id"), lines)
+	text, err := h.svc.HostConsole(r.Context(), r.URL.Query().Get("host_id"), lines, r.URL.Query().Get("q"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -335,6 +337,24 @@ func (h *uiHandler) hostRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) hostCrashList(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.HostCrashList(r.Context(), r.URL.Query().Get("host_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *uiHandler) hostCrashRead(w http.ResponseWriter, r *http.Request) {
+	text, err := h.svc.HostCrashRead(r.Context(), r.URL.Query().Get("host_id"), r.URL.Query().Get("name"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"text": text})
 }
 
 func (h *uiHandler) localWorlds(w http.ResponseWriter, r *http.Request) {

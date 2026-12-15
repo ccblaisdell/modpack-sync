@@ -44,6 +44,7 @@ type HostView struct {
 	PackName  string    `json:"pack_name,omitempty"`
 	Version   int       `json:"version,omitempty"`
 	World     string    `json:"world,omitempty"`
+	URL       string    `json:"url"`
 	// Metrics is the latest sample from the host, when it has been read.
 	Metrics *HostMetrics `json:"metrics,omitempty"`
 }
@@ -63,6 +64,7 @@ func hostViews(recs []client.HostRecord, now time.Time) []HostView {
 			PackName:  r.PackName,
 			Version:   r.Version,
 			World:     r.World,
+			URL:       r.URL,
 		})
 	}
 	return out
@@ -417,12 +419,13 @@ func (s *Service) HostCommand(ctx context.Context, hostID, command string) (stri
 }
 
 // HostConsole returns the last lines of a host's server log.
-func (s *Service) HostConsole(ctx context.Context, hostID string, lines int) (string, error) {
+func (s *Service) HostConsole(ctx context.Context, hostID string, lines int, query string) (string, error) {
 	rec, err := s.hostTarget(ctx, hostID)
 	if err != nil {
 		return "", err
 	}
-	resp, err := s.callHost(ctx, rec, http.MethodGet, fmt.Sprintf("/api/console?lines=%d", lines), nil, "", true, hostHTTP)
+	path := fmt.Sprintf("/api/console?lines=%d&q=%s", lines, url.QueryEscape(query))
+	resp, err := s.callHost(ctx, rec, http.MethodGet, path, nil, "", true, hostHTTP)
 	if err != nil {
 		return "", err
 	}
@@ -564,4 +567,58 @@ func (s *Service) HostAccessChange(ctx context.Context, hostID, action, name str
 		return nil
 	}
 	return hostError(rec, resp)
+}
+
+// HostCrashReport is one crash report on a host.
+type HostCrashReport struct {
+	Name     string    `json:"name"`
+	Size     int64     `json:"size_bytes"`
+	Modified time.Time `json:"modified"`
+}
+
+// HostCrashList lists a host's crash reports.
+func (s *Service) HostCrashList(ctx context.Context, hostID string) ([]HostCrashReport, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/crash-reports", nil, "", true, hostHTTP)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, hostError(rec, resp)
+	}
+	var out []HostCrashReport
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []HostCrashReport{}
+	}
+	return out, nil
+}
+
+// HostCrashRead returns the text of one crash report on a host.
+func (s *Service) HostCrashRead(ctx context.Context, hostID, name string) (string, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return "", err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/crash-reports/"+url.PathEscape(name), nil, "", true, hostHTTP)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", hostError(rec, resp)
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	return out.Text, nil
 }

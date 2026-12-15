@@ -41,6 +41,7 @@ type hostWatch struct {
 	mu      sync.Mutex
 	metrics map[string]HostMetrics
 	seen    map[string]int
+	online  map[string]bool
 }
 
 func (s *Service) hostMetricsFor(hostID string) *HostMetrics {
@@ -66,15 +67,24 @@ func (s *Service) watchHosts(ctx context.Context) {
 	}
 }
 
-// pollHosts fetches metrics and new alerts from each online host once. The first
-// poll of a host only records its current alerts, so old ones are not announced.
+// pollHosts fetches metrics and new alerts from each online host once, and
+// announces a host that stops reporting. The first poll of a host only records
+// its current alerts, so old ones are not announced.
 func (s *Service) pollHosts(ctx context.Context) {
 	recs, err := s.cli.ListHosts(ctx)
 	if err != nil {
 		return
 	}
 	for _, rec := range recs {
-		if time.Since(rec.LastSeen) >= hostOnlineFor {
+		online := time.Since(rec.LastSeen) < hostOnlineFor
+		s.hw.mu.Lock()
+		was, known := s.hw.online[rec.HostID]
+		s.hw.online[rec.HostID] = online
+		s.hw.mu.Unlock()
+		if !online {
+			if known && was {
+				s.notify(rec.Name + " has stopped reporting. Is the machine on?")
+			}
 			continue
 		}
 		s.pollHost(ctx, rec.HostID, rec.Name)

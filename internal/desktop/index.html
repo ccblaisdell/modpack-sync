@@ -126,6 +126,10 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .host-players { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .host-log { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 260px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); white-space: pre-wrap; word-break: break-word; margin: 0 0 8px; }
 .host-cmd { display: flex; gap: 8px; }
+.host-search { display: flex; gap: 8px; margin-bottom: 8px; }
+.host-search input { flex: 1; }
+.connect { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
+.connect code { color: var(--ink); }
 .host-cmd input { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .host-mod-list { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
 .host-mod { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
@@ -430,7 +434,16 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
         <button type="button" class="secondary" id="ha-add-ban">Ban</button>
       </div>
     </div>
+    <div class="host-console hidden" id="host-crash">
+      <div class="host-players">Crash reports on the server, newest first. Send the text to someone who can read it when the server keeps stopping.</div>
+      <div class="host-mod-list" id="hcr-list"></div>
+      <pre class="host-log" id="hcr-text" hidden></pre>
+    </div>
     <div class="host-console hidden" id="host-console">
+      <div class="host-search">
+        <input id="hc-search" type="text" maxlength="100" aria-label="Search the log" placeholder="Search the log (press Enter)">
+        <button type="button" class="secondary" id="hc-search-clear">Show all</button>
+      </div>
       <div class="host-players" id="hc-players"></div>
       <pre class="host-log" id="hc-log"></pre>
       <div class="host-cmd">
@@ -1713,6 +1726,8 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       el("div", { class: "host-pack", text: h.pack_name ? (h.pack_name + " · v" + h.version) : "No pack yet" })
     ];
     lines.push(el("div", { class: "host-busy", text: "World: " + (h.world || "world") }));
+    var connect = connectAddress(h.url);
+    if (connect) lines.push(connectLine(connect));
     var gauges = gaugeLine(h.metrics);
     if (gauges) lines.push(gauges);
     if (h.busy) lines.push(el("div", { class: "host-busy", text: "Working: " + h.busy + "…" }));
@@ -1754,6 +1769,12 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       else loadAccess(h.host_id);
     });
     btns.push(accToggle);
+    var crashToggle = el("button", { type: "button", class: "secondary", text: crashOpen === h.host_id ? "Hide crashes" : "Crash reports" });
+    crashToggle.addEventListener("click", function () {
+      if (crashOpen === h.host_id) { crashOpen = ""; renderServer(lastState); }
+      else loadCrashes(h.host_id);
+    });
+    btns.push(crashToggle);
     var card = el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
     if (cache && cache.open) card.appendChild(worldsPanel(h, canAct && !h.busy));
     return card;
@@ -1845,6 +1866,37 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     });
   });
 
+  // ---- crash reports: read-only. Each report is the server's own text.
+
+  var crashOpen = "";
+
+  function loadCrashes(hostId) {
+    crashOpen = hostId;
+    renderServer(lastState);
+    api("/api/host/crash-reports?host_id=" + encodeURIComponent(hostId)).then(function (list) {
+      var box = $("hcr-list");
+      box.textContent = "";
+      if (!list.length) box.appendChild(el("div", { class: "host-busy", text: "No crash reports. Good." }));
+      list.forEach(function (r) {
+        var b = el("button", { type: "button", class: "secondary", text: r.name });
+        b.addEventListener("click", function () {
+          api("/api/host/crash-report?host_id=" + encodeURIComponent(hostId) + "&name=" + encodeURIComponent(r.name)).then(function (d) {
+            var pre = $("hcr-text");
+            pre.textContent = d.text;
+            pre.hidden = false;
+          }).catch(function (e) { toast(e.message); });
+        });
+        box.appendChild(el("div", { class: "access-row" }, [b, el("span", { class: "host-busy", text: fmtBytes(r.size_bytes) + " · " + ago(r.modified) })]));
+      });
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function renderCrash(state) {
+    var box = $("host-crash");
+    if (!crashOpen) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+  }
+
   // ---- access: whitelist, operators and bans. Changes go through the running server.
 
   var accessOpen = "";
@@ -1927,11 +1979,14 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
   var consoleCache = {};   // host_id -> {open, text, players, error, reply}
   var consoleDraft = {};   // host_id -> text typed in the command box, kept across redraws
 
+  var consoleQuery = {};   // host_id -> search text for the log
+
   function loadConsole(hostId) {
     var prev = consoleCache[hostId] || {};
     consoleCache[hostId] = { open: true, text: prev.text || "", players: prev.players, error: "", reply: prev.reply || "" };
+    var q = consoleQuery[hostId] ? "&q=" + encodeURIComponent(consoleQuery[hostId]) : "";
     return Promise.all([
-      api("/api/host/console?host_id=" + encodeURIComponent(hostId) + "&lines=300"),
+      api("/api/host/console?host_id=" + encodeURIComponent(hostId) + "&lines=300" + q),
       api("/api/host/players?host_id=" + encodeURIComponent(hostId))
     ]).then(function (res) {
       var c = consoleCache[hostId];
@@ -2008,6 +2063,21 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     input.disabled = !canAct;
     $("hc-send").disabled = !canAct;
   }
+
+  $("hc-search").addEventListener("keydown", function (e) {
+    var id = $("hc-input").dataset.host;
+    if (e.key === "Enter" && id) {
+      consoleQuery[id] = this.value.trim();
+      loadConsole(id);
+    }
+  });
+  $("hc-search-clear").addEventListener("click", function () {
+    var id = $("hc-input").dataset.host;
+    if (!id) return;
+    $("hc-search").value = "";
+    consoleQuery[id] = "";
+    loadConsole(id);
+  });
 
   $("hc-input").addEventListener("input", function () {
     var id = this.dataset.host;
@@ -2111,6 +2181,8 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
 
   // Upload: a world folder from one of this PC's instances goes to the server.
   var uploading = false;
+  var upLoadedFor = null;   // the instance whose worlds are in the dropdown
+
   function fillUploadInstances(state) {
     var sel = $("up-instance");
     var prev = sel.value;
@@ -2119,7 +2191,11 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       sel.appendChild(el("option", { value: l.instance, text: l.name }));
     });
     if (prev) sel.value = prev;
-    if (sel.value !== prev || !$("up-world").options.length) loadLocalWorlds();
+    // Load the worlds only when the chosen instance changes, not on every refresh.
+    if (sel.value !== upLoadedFor) {
+      upLoadedFor = sel.value;
+      loadLocalWorlds();
+    }
   }
 
   function loadLocalWorlds() {
@@ -2129,9 +2205,12 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     if (!inst) return;
     api("/api/local-worlds?instance=" + encodeURIComponent(inst)).then(function (list) {
       sel.textContent = "";
+      if (!list.length) {
+        sel.appendChild(el("option", { value: "", text: "No worlds in this instance" }));
+        return;
+      }
       list.forEach(function (w) { sel.appendChild(el("option", { value: w, text: w })); });
-      if (list.length) $("up-name").value = list[0];
-      if (!list.length) toast("No worlds in that instance yet.");
+      $("up-name").value = list[0];
     }).catch(function (e) { toast(e.message); });
   }
 
@@ -2155,6 +2234,25 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       $("up-btn").disabled = false;
     });
   });
+
+  // connectAddress is the Minecraft address players type: the host's machine on the Minecraft port.
+  function connectAddress(url) {
+    try { return new URL(url).hostname + ":25565"; } catch (e) { return ""; }
+  }
+
+  function connectLine(addr) {
+    var code = el("code", { text: addr });
+    var copy = el("button", { type: "button", class: "secondary", text: "Copy" });
+    copy.addEventListener("click", function () {
+      var done = function () { toast("Copied " + addr); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(addr).then(done, function () { window.prompt("Copy the address:", addr); });
+      } else {
+        window.prompt("Copy the address:", addr);
+      }
+    });
+    return el("div", { class: "connect" }, [el("span", { text: "Players connect to" }), code, copy]);
+  }
 
   // gaugeLine shows the server's TPS and the machine's load, RAM, disk and temperature.
   function gaugeLine(m) {
@@ -2216,11 +2314,12 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     renderConsole(state);
     renderMods(state);
     renderAccess(state);
+    renderCrash(state);
     var up = canAct && hosts.length > 0;
     $("host-upload").classList.toggle("hidden", !up);
     if (up) {
       fillUploadInstances(state);
-      $("up-btn").disabled = uploading;
+      $("up-btn").disabled = uploading || !$("up-world").value;
     }
   }
 

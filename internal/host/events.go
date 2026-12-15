@@ -11,7 +11,7 @@ import (
 type Event struct {
 	ID   int       `json:"id"`
 	At   time.Time `json:"at"`
-	Kind string    `json:"kind"` // "stopped" or "restart-loop"
+	Kind string    `json:"kind"` // stopped, restart-loop, joined, left, disk-low
 	Text string    `json:"text"`
 }
 
@@ -23,6 +23,9 @@ const (
 	restartLoopCount  = 3
 	restartWindow     = 10 * time.Minute
 	restartLoopRepeat = 30 * time.Minute
+	// Free space below diskLowBytes is an alert, repeated at most every diskLowRepeat.
+	diskLowBytes  = 5e9
+	diskLowRepeat = 6 * time.Hour
 )
 
 // watch tracks container state and restarts between metric samples, and turns
@@ -36,6 +39,8 @@ type watch struct {
 	restartTimes  []time.Time
 	quietUntil    time.Time
 	lastLoopAlert time.Time
+	players       map[string]bool // who was online at the last sample, while running
+	lastDiskAlert time.Time
 }
 
 // noteOp marks the time an operation finished, so the container changes it caused are not alerts.
@@ -69,7 +74,42 @@ func (w *watch) observe(m Metrics) {
 		w.lastLoopAlert = m.At
 		w.add(m.At, "restart-loop", "The Minecraft server keeps restarting: "+strconv.Itoa(len(recent))+" restarts in the last 10 minutes. Check the console.")
 	}
+	w.observePlayers(m)
+	if m.DiskTotalBytes > 0 && m.DiskFreeBytes < diskLowBytes && m.At.Sub(w.lastDiskAlert) > diskLowRepeat {
+		w.lastDiskAlert = m.At
+		w.add(m.At, "disk-low", "The server's disk is nearly full: "+humanGB(m.DiskFreeBytes)+" free.")
+	}
 	w.lastContainer = m.Container
+}
+
+// observePlayers announces joins and leaves. The first sample after the server
+// starts only sets the baseline, so players already online are not announced.
+func (w *watch) observePlayers(m Metrics) {
+	if m.Container != "running" || m.Players == nil {
+		w.players = nil
+		return
+	}
+	now := map[string]bool{}
+	for _, p := range m.Players {
+		now[p] = true
+	}
+	if w.players != nil {
+		for _, p := range m.Players {
+			if !w.players[p] {
+				w.add(m.At, "joined", p+" joined the server.")
+			}
+		}
+		for p := range w.players {
+			if !now[p] {
+				w.add(m.At, "left", p+" left the server.")
+			}
+		}
+	}
+	w.players = now
+}
+
+func humanGB(b int64) string {
+	return strconv.FormatFloat(float64(b)/1e9, 'f', 1, 64) + " GB"
 }
 
 func (w *watch) add(at time.Time, kind, text string) {
