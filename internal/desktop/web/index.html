@@ -13,6 +13,7 @@
   <nav class="tabs" aria-label="Sections">
     <a id="tab-packs" data-tab="packs" href="#/packs">Packs</a>
     <a id="tab-server" data-tab="server" href="#/server/overview">Server</a>
+    <a id="tab-activity" data-tab="activity" href="#/activity">Activity</a>
   </nav>
   <span class="conn" id="conn" role="status" aria-live="polite">Connecting…</span>
   <a class="conn srv-pill hidden" id="srv-pill" href="#/server/overview"></a>
@@ -24,6 +25,25 @@
 
 <main>
   <div id="banner" class="banner hidden" role="alert"></div>
+
+  <div id="view-activity" class="hidden">
+    <section aria-labelledby="activity-page-title">
+      <div class="sec-head">
+        <div>
+          <div class="sec-title"><h2 class="sec" id="activity-page-title">Activity</h2></div>
+          <p class="lead">Who did what, across packs and the Minecraft server. Newest first.</p>
+        </div>
+        <div class="act-filter" id="act-filter" role="group" aria-label="Show">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="packs" aria-pressed="false">Packs</button>
+          <button type="button" data-filter="server" aria-pressed="false">Server</button>
+          <button type="button" data-filter="players" aria-pressed="false">Players</button>
+        </div>
+      </div>
+      <div class="act-log" id="act-log"></div>
+      <p class="empty hidden" id="act-empty"></p>
+    </section>
+  </div>
 
   <div id="view-packs">
     <section aria-labelledby="synced-title">

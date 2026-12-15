@@ -1212,6 +1212,235 @@
     $("activity-empty").classList.toggle("hidden", events.length > 0);
   }
 
+  // ---- Activity tab: one log of who did what, from the pack store and every Minecraft host.
+
+  var ACT_FILTER_KEY = "packshare.activityFilter";
+  var ACT_FILTERS = ["all", "packs", "server", "players"];
+  var ACT_PACK_KINDS = { published: true, unshared: true, synced: true };
+  var ACT_PLAYER_KINDS = { joined: true, left: true };
+  var actFilter = "all";
+  var actSig = "";
+  var actRows = new Map();   // key -> one row's nodes, kept across rebuilds so expanded rows and focus survive
+  var actOpen = {};          // key -> true when that row's mod list is expanded
+
+  function readActFilter() {
+    try {
+      var v = window.localStorage.getItem(ACT_FILTER_KEY);
+      if (ACT_FILTERS.indexOf(v) !== -1) actFilter = v;
+    } catch (e) {
+      // Blocked storage: the filter resets on reload.
+    }
+    paintActFilter();
+  }
+
+  function writeActFilter() {
+    try {
+      window.localStorage.setItem(ACT_FILTER_KEY, actFilter);
+    } catch (e) {
+      // Blocked storage: the filter resets on reload.
+    }
+  }
+
+  function paintActFilter() {
+    Array.prototype.forEach.call(document.querySelectorAll("#act-filter [data-filter]"), function (b) {
+      b.setAttribute("aria-pressed", b.dataset.filter === actFilter ? "true" : "false");
+    });
+  }
+
+  function setActFilter(f) {
+    if (f === actFilter) return;
+    actFilter = f;
+    writeActFilter();
+    paintActFilter();
+    render();
+  }
+
+  function actCategory(kind) {
+    if (ACT_PACK_KINDS[kind]) return "packs";
+    if (ACT_PLAYER_KINDS[kind]) return "players";
+    return "server";
+  }
+
+  // actEntries merges the pack store's log and each host's events, newest first. Each entry has a
+  // key made of its source and id, so the same event keeps the same row across refreshes.
+  function actEntries(state) {
+    var out = [];
+    (state.activity || []).forEach(function (a, i) {
+      out.push({
+        key: "pack:" + (a.id != null ? a.id : i), kind: a.kind || "", at: a.at || "", t: time(a.at),
+        actor: a.actor || "", text: a.text || "", version: a.version || 0,
+        added: a.added || [], removed: a.removed || []
+      });
+    });
+    (state.hosts || []).forEach(function (h) {
+      (h.events || []).forEach(function (ev, i) {
+        out.push({
+          key: "host:" + h.host_id + ":" + (ev.id != null ? ev.id : i), kind: ev.kind || "", at: ev.at || "", t: time(ev.at),
+          actor: ev.actor || "", text: ev.text || "", version: 0, added: [], removed: []
+        });
+      });
+    });
+    out.sort(function (a, b) {
+      if (b.t !== a.t) return b.t - a.t;
+      return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    });
+    return out;
+  }
+
+  function dayKey(d) { return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+
+  // dayHeading names a day: "Today", "Yesterday", or "Mon, Dec 14" (with the year when it is not this year).
+  function dayHeading(t, now) {
+    if (!t) return "Unknown date";
+    var d = new Date(t);
+    var k = dayKey(d);
+    if (k === dayKey(now)) return "Today";
+    if (k === dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return "Yesterday";
+    var opts = { weekday: "short", month: "short", day: "numeric" };
+    if (d.getFullYear() !== now.getFullYear()) opts.year = "numeric";
+    return d.toLocaleDateString(undefined, opts);
+  }
+
+  function modList(title, names, cls) {
+    return el("div", null, [
+      el("h4", { class: cls, text: title + " (" + names.length + ")" }),
+      el("ul", null, names.map(function (n) { return el("li", { text: n }); }))
+    ]);
+  }
+
+  function makeActRow(key) {
+    var dot = el("span", { class: "act-dot", "aria-hidden": "true" });
+    var text = el("div", { class: "act-text" });
+    var sum = el("span", { class: "act-sum" });
+    var toggle = el("button", { type: "button", class: "secondary act-toggle", "aria-expanded": "false", text: "Show mods" });
+    var sumLine = el("div", { class: "act-sumline hidden" }, [sum, toggle]);
+    var modsBox = el("div", { class: "act-mods hidden" });
+    var when = el("time", { class: "act-when" });
+    var main = el("div", { class: "act-main" }, [text, sumLine, modsBox]);
+    var node = el("li", { class: "act-item" }, [dot, main, when]);
+    var row = {
+      key: key, node: node, dot: dot, text: text, sumLine: sumLine, sum: sum, toggle: toggle,
+      mods: modsBox, when: when, textKey: null, modsKey: null, at: ""
+    };
+    toggle.addEventListener("click", function () {
+      actOpen[key] = !actOpen[key];
+      paintActOpen(row);
+    });
+    return row;
+  }
+
+  function paintActOpen(row) {
+    var open = !!actOpen[row.key];
+    row.mods.classList.toggle("hidden", !open);
+    row.toggle.textContent = open ? "Hide mods" : "Show mods";
+    row.toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  // updateActRow sets one row from its entry. It runs on each rebuild, so it only touches what changed.
+  function updateActRow(row, e) {
+    row.dot.className = "act-dot k-" + eventClass(e.kind);
+    row.at = e.at;
+    row.when.setAttribute("datetime", e.at);
+    if (time(e.at)) row.when.title = new Date(time(e.at)).toLocaleString();
+
+    var textKey = e.actor + "\n" + e.text;
+    if (row.textKey !== textKey) {
+      row.textKey = textKey;
+      row.text.textContent = "";
+      var rest = e.text;
+      // The actor's name is bold when the sentence starts with it, as in "Colby added Create".
+      if (e.actor && e.text.indexOf(e.actor) === 0) {
+        var after = e.text.charAt(e.actor.length);
+        if (!after || !/[A-Za-z0-9]/.test(after)) {
+          row.text.appendChild(el("strong", { text: e.actor }));
+          rest = e.text.slice(e.actor.length);
+        }
+      }
+      row.text.appendChild(document.createTextNode(rest));
+    }
+
+    var hasMods = e.added.length > 0 || e.removed.length > 0;
+    row.sumLine.classList.toggle("hidden", !hasMods);
+    if (!hasMods) {
+      row.modsKey = null;
+      row.mods.textContent = "";
+    } else {
+      var sumText;
+      if (e.version === 1 && !e.removed.length) {
+        // A pack's first version lists every jar as added, so it is a count, not a change.
+        sumText = mods(e.added.length);
+      } else {
+        var parts = [];
+        if (e.added.length) parts.push("+" + mods(e.added.length));
+        if (e.removed.length) parts.push("−" + mods(e.removed.length));
+        sumText = parts.join(", ");
+      }
+      row.sum.textContent = sumText;
+      var mk = JSON.stringify([e.added, e.removed]);
+      if (row.modsKey !== mk) {
+        row.modsKey = mk;
+        row.mods.textContent = "";
+        if (e.added.length) row.mods.appendChild(modList("Added", e.added, "add"));
+        if (e.removed.length) row.mods.appendChild(modList("Removed", e.removed, "rem"));
+      }
+    }
+    paintActOpen(row);
+  }
+
+  // rebuildActLog lays the visible entries out under day headings. Rows are reused by key.
+  function rebuildActLog(all, visible, now) {
+    var keep = {};
+    all.forEach(function (e) { keep[e.key] = true; });
+    actRows.forEach(function (row, key) {
+      if (!keep[key]) {
+        actRows.delete(key);
+        delete actOpen[key];
+      }
+    });
+
+    var groups = [];
+    var cur = null;
+    var curDay = null;
+    visible.forEach(function (e) {
+      var day = e.t ? dayKey(new Date(e.t)) : "";
+      if (!cur || day !== curDay) {
+        cur = el("ul", { class: "act-ul" });
+        curDay = day;
+        groups.push(el("section", { class: "act-day-group" }, [
+          el("h3", { class: "act-day", text: dayHeading(e.t, now) }),
+          cur
+        ]));
+      }
+      var row = actRows.get(e.key);
+      if (!row) {
+        row = makeActRow(e.key);
+        actRows.set(e.key, row);
+      }
+      updateActRow(row, e);
+      cur.appendChild(row.node);
+    });
+    $("act-log").replaceChildren.apply($("act-log"), groups);
+  }
+
+  function renderActivityLog(state) {
+    var all = actEntries(state);
+    var visible = all.filter(function (e) { return actFilter === "all" || actCategory(e.kind) === actFilter; });
+    var now = new Date();
+    // Rebuild only when the merged data, the filter or the day changes, so scrolling and open rows stay put.
+    var sig = dayKey(now) + "|" + actFilter + "|" + JSON.stringify(all);
+    if (sig !== actSig) {
+      actSig = sig;
+      rebuildActLog(all, visible, now);
+    }
+    // The "3 min ago" text is current on every refresh without a rebuild.
+    actRows.forEach(function (row) { row.when.textContent = ago(row.at); });
+
+    var msg = !all.length ? "Nothing has happened yet." : !visible.length ? "Nothing in this category yet." : "";
+    var empty = $("act-empty");
+    empty.textContent = msg;
+    empty.classList.toggle("hidden", !msg);
+  }
+
   // ---- Minecraft server panel
 
   var hostLabels = { start: "Start", stop: "Stop", restart: "Restart" };
@@ -2054,6 +2283,7 @@
       renderLocal(lastState);
       renderRemote(lastState);
       renderServer(lastState);
+      renderActivityLog(lastState);
     });
   }
 
@@ -2064,11 +2294,13 @@
     if (parts[0] === "server") {
       return { view: "server", sub: SERVER_SUBS.indexOf(parts[1]) !== -1 ? parts[1] : "overview" };
     }
+    if (parts[0] === "activity") return { view: "activity", sub: "" };
     return { view: "packs", sub: "" };
   }
 
   function routeHash(r) {
-    return r.view === "server" ? "#/server/" + r.sub : "#/packs";
+    if (r.view === "server") return "#/server/" + r.sub;
+    return r.view === "activity" ? "#/activity" : "#/packs";
   }
 
   function readRoute() {
@@ -2087,13 +2319,17 @@
   // applyView shows the active view, sub-tab and pane, and the header controls that belong to the Packs view.
   function applyView() {
     var server = route.view === "server";
+    var activity = route.view === "activity";
+    var packs = route.view === "packs";
     var host = primaryHost(lastState);
-    $("view-packs").classList.toggle("hidden", server);
+    $("view-packs").classList.toggle("hidden", !packs);
     $("view-server").classList.toggle("hidden", !server);
-    $("search-wrap").classList.toggle("hidden", server);
-    $("check-now").classList.toggle("hidden", server);
-    markCurrent($("tab-packs"), !server);
+    $("view-activity").classList.toggle("hidden", !activity);
+    $("search-wrap").classList.toggle("hidden", !packs);
+    $("check-now").classList.toggle("hidden", !packs);
+    markCurrent($("tab-packs"), packs);
     markCurrent($("tab-server"), server);
+    markCurrent($("tab-activity"), activity);
     Array.prototype.forEach.call(document.querySelectorAll("#sub-tabs a"), function (a) {
       markCurrent(a, server && a.dataset.sub === route.sub);
     });
@@ -2174,6 +2410,11 @@
     $(f[1]).addEventListener("change", function () { writeView("local"); render(); });
   });
   $("q").addEventListener("input", render);
+
+  readActFilter();
+  Array.prototype.forEach.call(document.querySelectorAll("#act-filter [data-filter]"), function (b) {
+    b.addEventListener("click", function () { setActFilter(b.dataset.filter); });
+  });
 
   $("check-now").addEventListener("click", function () {
     api("/api/sync-now", {}).then(function () {

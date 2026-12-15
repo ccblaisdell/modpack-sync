@@ -412,6 +412,50 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
 .note-box.bad { background: var(--bad-bg); color: var(--bad); }
 .loading { color: var(--muted); padding: 24px 0; }
 
+/* ---- Activity tab: one log across packs and the server */
+.act-filter {
+  display: inline-flex; gap: 2px; flex-wrap: wrap; padding: 3px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+}
+.act-filter button {
+  min-height: 30px; padding: 5px 12px; background: transparent; color: var(--muted);
+  font-size: 13px; font-weight: 600; box-shadow: none;
+}
+.act-filter button:hover { color: var(--ink); filter: none; background: rgba(255, 255, 255, .04); }
+.act-filter button[aria-pressed="true"] { color: var(--ink); background: var(--card-hi); box-shadow: inset 0 0 0 1px var(--line-2); }
+.act-log { border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.act-day-group + .act-day-group { border-top: 1px solid var(--line); }
+.act-day { font-size: 13px; font-weight: 650; color: var(--muted); padding: 12px 16px 4px; }
+.act-ul { list-style: none; margin: 0; padding: 0 0 4px; }
+.act-item {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start;
+  padding: 10px 16px; font-size: 14px;
+}
+.act-item + .act-item { border-top: 1px solid var(--line); }
+.act-dot { width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; flex: none; background: currentColor; color: var(--muted); }
+.act-dot.k-published, .act-dot.k-unshared, .act-dot.k-synced { color: var(--accent); }
+.act-dot.k-action { color: var(--busy); }
+.act-dot.k-server-pack, .act-dot.k-server-state, .act-dot.k-update, .act-dot.k-restart { color: var(--good); }
+.act-dot.k-rollback, .act-dot.k-disk-low { color: var(--wait); }
+.act-dot.k-update-failed, .act-dot.k-rollback-failed, .act-dot.k-stopped, .act-dot.k-restart-loop { color: var(--bad); }
+.act-dot.k-joined, .act-dot.k-left { color: var(--muted); }
+.act-main { min-width: 0; }
+.act-text { overflow-wrap: anywhere; }
+.act-text strong { font-weight: 700; }
+.act-sumline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; font-size: 13px; color: var(--muted); }
+button.act-toggle { min-height: 26px; padding: 3px 10px; font-size: 12px; }
+.act-mods { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.act-mods > div { flex: 0 1 300px; min-width: 0; max-width: 100%; }
+.act-mods h4 { font-size: 12px; font-weight: 650; color: var(--muted); margin: 0 0 4px; }
+.act-mods h4.add { color: var(--good); }
+.act-mods h4.rem { color: var(--bad); }
+.act-mods ul {
+  list-style: none; margin: 0; padding: 6px 10px; max-height: 240px; overflow: auto;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+}
+.act-mods li { font-size: 13px; padding: 2px 0; overflow-wrap: anywhere; }
+.act-when { font-size: 12px; color: var(--faint); white-space: nowrap; margin-top: 2px; }
+
 /* ---- Toast */
 .toast {
   position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 40;
