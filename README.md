@@ -19,6 +19,7 @@ files by SHA-256 under `/share/packshare/` and serves the version manifests.
 - Add-on folder: `addon/packshare/`. Run `make addon-bundle` first. It cross-compiles
   the server into `addon/packshare/bin/` (gitignored), so the folder can be copied to the Pi's `/addons`.
 - Test: `make test` (or `go test ./...`). Cross-compile check: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/packshare-server`.
+- CI: GitHub Actions runs gofmt, `go vet` and `go test` on pushes to `main` and on pull requests (`.github/workflows/ci.yml`).
 - Standalone run: `go run ./cmd/packshare-server --data ./data --listen :8765`. Flags are
   `--data`, `--listen` and `--notify-target`. The `PACKSHARE_*` env vars and the
   add-on options (`/data/options.json`) fill in the same settings.
@@ -63,6 +64,19 @@ packshare install --server http://homeassistant.local:8765 --publish-token <toke
 Both flags are saved in `config.json`. If you leave them out on a later run, the saved values stay.
 
 PCs that control the Minecraft host (Start, worlds, console, settings) also need `host_token` in `config.json`. The host token is separate from the publish token, and it is kept on the host machine (see [docs/HOST.md](docs/HOST.md)). Without it, host actions in the app fail with "this PC has no host token".
+
+The PC also pins each host's address in `config.json` under `host_urls` (host ID to URL). The first time it sees a host, it saves the address the Pack Share server gives. After that, it sends the host token only to that address, and refuses to contact the host if the server reports a different one (the error says "moved from ... to ..."). If a host really moves, change its entry in `host_urls`, then restart Pack Share (it reads `config.json` only at startup):
+
+```json
+{
+  "host_token": "HOST_TOKEN",
+  "host_urls": { "my-host": "http://100.64.0.1:8766" }
+}
+```
+
+### Updates
+
+The app checks for a new version 2 minutes after it starts, and then every 6 hours. A failed check waits the full 6 hours before the next one. To turn the checks off, set `"auto_update": false` in `config.json`. The PC list reports each PC's app version.
 
 ### Reaching the server away from home (fallback_servers)
 

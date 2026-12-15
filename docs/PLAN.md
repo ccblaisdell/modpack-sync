@@ -19,7 +19,8 @@ A family shares modpacks and plays on one home Minecraft server.
 - **Client-only mods are chosen per pack** on the host. Nothing is detected automatically yet.
 - **Packs follow new versions by default.** A pack can be pinned. A bad update rolls back to the previous version and is not retried until a newer version is published.
 - **Two tokens.** The publish token lets a PC publish packs. The host token lets a PC control the server. They are separate, so a PC that can publish is not automatically allowed to change server settings.
-- **Admin access stays on the LAN or Tailscale.** The host API, RCON and the console listen only on the host's Tailscale address or on localhost.
+- **A PC pins each host's address.** The host token must only go to the host the PC first saw. So the PC saves the address from the registry in `host_urls` the first time it sees a host, and refuses a different address until `host_urls` is edited by hand. A host that moves is a deliberate change, not a silent one.
+- **Admin access stays off the LAN.** RCON is published on localhost only. The host API listens on all interfaces on port 8766 by default, so the host needs a firewall that allows only the Tailscale interface, or `--addr <tailscale-address>:8766`.
 
 ## Components
 
@@ -42,6 +43,7 @@ A family shares modpacks and plays on one home Minecraft server.
 
 - Publish, sync, unshare, and the PC app's window and notifications.
 - Host: packs and version swaps, worlds (save on stop and switch, upload, download, backups before switches), restore as a new world, daily scheduled backups, the console over RCON, whitelist, operators and bans, `server.properties` editor, mod exclusions, crash reports, daily restart, auto-pause, auto-follow with rollback and pinning, metrics and alerts (unexpected stop, restart loop, join and leave, low disk, host offline).
+- Host file cache. Pack files are kept by SHA-256 under `cache/`. A re-sync of the same version downloads nothing. A version the host has run before, including a rollback, installs from the cache and the saved manifest, so it works while the Pack Share server is down. Unused files are pruned after each successful sync.
 - The old v1 `modpack-sync` has been retired from the family PCs.
 
 ## Deferred
@@ -54,7 +56,8 @@ A family shares modpacks and plays on one home Minecraft server.
 
 - Auto-pause frees CPU but not memory. The image keeps the Java process in memory while it sleeps. Freeing the RAM would mean stopping the server, which needs a waker in front of it.
 - Live tests are still missing for join and leave notices, crash alerts, and a real rollback.
-- Some PCs have stopped auto-updating, and the cause is not yet known.
+- Saved manifests are never pruned, so the cache keeps the files of every version the host has run. Disk use grows with each new version. There is no cleanup for old versions yet.
+- Auto-update checks run 2 minutes after start and then every 6 hours, and a failed check waits the full 6 hours. A PC that is off at check time has no check until its next start or interval, so PCs that are often off update late.
 
 ## Earlier research (kept for reference)
 
