@@ -26,12 +26,13 @@ type Metrics struct {
 	Load1             float64   `json:"load1"`
 	TempC             float64   `json:"temp_c"`
 	Players           []string  `json:"players"` // nil when the list could not be read
+	Paused            bool      `json:"paused"`  // asleep under auto-pause; uses almost no CPU
 }
 
 // CollectMetrics gathers a snapshot. Each part is read on its own, so one
 // failure does not hide the rest.
 func (h *Host) CollectMetrics(ctx context.Context) Metrics {
-	m := Metrics{At: h.now(), Container: "absent"}
+	m := Metrics{At: h.now(), Container: "absent", Paused: h.Paused()}
 
 	if out, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "inspect", "-f", "{{.State.Status}} {{.RestartCount}}", h.Cfg.ContainerName); err == nil {
 		fields := strings.Fields(out)
@@ -150,4 +151,11 @@ func readTemp(dir string) float64 {
 		}
 	}
 	return max
+}
+
+// Paused reports whether the server is asleep under auto-pause. The image writes
+// the marker file into the data folder when it pauses and removes it on resume.
+func (h *Host) Paused() bool {
+	_, err := os.Stat(filepath.Join(h.dataDir(), ".paused"))
+	return err == nil
 }

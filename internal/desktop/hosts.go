@@ -119,10 +119,10 @@ func (s *Service) callHost(ctx context.Context, rec client.HostRecord, method, p
 		return nil, err
 	}
 	if write {
-		if s.opts.Config.PublishToken == "" {
-			return nil, errors.New("this PC has no publish token; add publish_token to config.json")
+		if s.opts.Config.HostToken == "" {
+			return nil, errors.New("this PC has no host token; add host_token to config.json")
 		}
-		req.Header.Set("Authorization", "Bearer "+s.opts.Config.PublishToken)
+		req.Header.Set("Authorization", "Bearer "+s.opts.Config.HostToken)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -307,8 +307,8 @@ func (s *Service) LocalWorlds(instanceKey string) ([]string, error) {
 // world is zipped as it streams, so nothing is written to disk on this PC. The
 // host saves it under name; an existing world of that name is not replaced.
 func (s *Service) HostUploadWorld(ctx context.Context, hostID, instanceKey, world, name string) error {
-	if s.opts.Config.PublishToken == "" {
-		return errors.New("this PC has no publish token; add publish_token to config.json")
+	if s.opts.Config.HostToken == "" {
+		return errors.New("this PC has no host token; add host_token to config.json")
 	}
 	inst, err := launcher.Find(s.opts.Launchers(), instanceKey)
 	if err != nil {

@@ -23,7 +23,10 @@ const DefaultPollSeconds = 60
 type Config struct {
 	Server       string `json:"server"`
 	PublishToken string `json:"publish_token"`
-	PollSeconds  int    `json:"poll_seconds"`
+	// HostToken is the token for the Minecraft host's API. It is separate from the
+	// publish token, so a host can be controlled without publishing rights.
+	HostToken   string `json:"host_token,omitempty"`
+	PollSeconds int    `json:"poll_seconds"`
 	// FallbackServers are tried, in order, when Server cannot be reached, for
 	// example a Tailscale address used away from home. Optional.
 	FallbackServers []string `json:"fallback_servers,omitempty"`

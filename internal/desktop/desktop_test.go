@@ -110,7 +110,7 @@ func newRig(t *testing.T) *rig {
 	})
 	r.svc = New(Options{
 		Config: config.Config{
-			Server: r.server, PublishToken: testToken, PollSeconds: 60,
+			Server: r.server, PublishToken: testToken, HostToken: testToken, PollSeconds: 60,
 			PCID: testPCID, PCName: testPCName,
 		},
 		ImportsDir: r.imports,

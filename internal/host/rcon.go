@@ -33,6 +33,7 @@ const (
 var (
 	ErrNotRunning = errors.New("the server is not running")
 	ErrAuth       = errors.New("the RCON password was refused")
+	ErrPaused     = errors.New("the server is asleep; it wakes when a player connects")
 )
 
 // rconExchange runs one command over an open RCON connection. Minecraft can split
@@ -116,6 +117,10 @@ func readRCON(r io.Reader) (id int32, typ int32, body string, err error) {
 
 // rconCall connects, logs in and runs one command.
 func (h *Host) rconCall(ctx context.Context, command string) (string, error) {
+	if h.Paused() {
+		// A paused server cannot answer; asking would only wait for the timeout.
+		return "", ErrPaused
+	}
 	password, err := h.rconPassword()
 	if err != nil {
 		return "", fmt.Errorf("RCON is not set up yet; start the server once: %w", err)

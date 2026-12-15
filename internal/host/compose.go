@@ -55,10 +55,13 @@ func JavaImageTag(minecraft string) string {
 // so the file only changes when the settings do.
 func RenderCompose(cfg Config, env map[string]string) string {
 	all := map[string]string{
-		"MEMORY":             cfg.Memory,
-		"ONLINE_MODE":        "TRUE",
-		"ENABLE_RCON":        "true",
-		"RCON_PASSWORD_FILE": "/run/secrets/rcon",
+		"MEMORY":      cfg.Memory,
+		"ONLINE_MODE": "TRUE",
+		"ENABLE_RCON": "true",
+		// Sleep the server after 10 minutes with nobody online. A player who connects wakes it.
+		"ENABLE_AUTOPAUSE":      "true",
+		"AUTOPAUSE_TIMEOUT_EST": "600",
+		"RCON_PASSWORD_FILE":    "/run/secrets/rcon",
 	}
 	for k, v := range env {
 		all[k] = v
