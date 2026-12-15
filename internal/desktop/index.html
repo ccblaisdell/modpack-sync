@@ -442,6 +442,13 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       <p class="lead">Changes apply the next time the server starts. Other server settings are left as they are.</p>
       <div class="settings-grid" id="hs-fields"></div>
       <div class="host-cmd"><button type="button" id="hs-save">Save settings</button></div>
+      <h3 class="sec" style="margin-top:14px">Daily restart</h3>
+      <p class="lead">The server restarts once a day at this time. If players are online, it waits for them to leave, for up to 2 hours.</p>
+      <div class="settings-grid">
+        <label class="check"><input type="checkbox" id="hsch-on"><span>Restart every day</span></label>
+        <label>Time (24-hour, local) <input type="time" id="hsch-at"></label>
+      </div>
+      <div class="host-cmd"><button type="button" id="hsch-save">Save restart schedule</button></div>
     </div>
     <div class="host-console hidden" id="host-crash">
       <div class="host-players">Crash reports on the server, newest first. Send the text to someone who can read it when the server keeps stopping.</div>
@@ -1889,6 +1896,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
   function loadSettings(hostId) {
     settingsOpen = hostId;
     renderServer(lastState);
+    loadSchedule(hostId);
     api("/api/host/properties?host_id=" + encodeURIComponent(hostId)).then(function (d) {
       settingsSpecs = d.specs || [];
       var box = $("hs-fields");
@@ -1935,6 +1943,24 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       toast("Saved. They apply at the next start.");
       settingsOpen = "";
       renderServer(lastState);
+    }).catch(function (e) { toast(e.message); });
+  });
+
+  // Daily restart: loaded with the settings form, saved on its own.
+  function loadSchedule(hostId) {
+    api("/api/host/schedule?host_id=" + encodeURIComponent(hostId)).then(function (sc) {
+      $("hsch-on").checked = !!sc.enabled;
+      $("hsch-at").value = sc.at || "04:00";
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  $("hsch-save").addEventListener("click", function () {
+    var hostId = settingsOpen;
+    if (!hostId) return;
+    var on = $("hsch-on").checked, at = $("hsch-at").value || "04:00";
+    if (!window.confirm(on ? "Restart the server every day at " + at + "? Players are disconnected at restart time (the restart waits up to 2 hours for players to leave)." : "Turn off the daily restart?")) return;
+    api("/api/host/schedule", { host_id: hostId, enabled: on, at: at }).then(function () {
+      toast("Restart schedule saved.");
     }).catch(function (e) { toast(e.message); });
   });
 

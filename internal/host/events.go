@@ -112,6 +112,13 @@ func humanGB(b int64) string {
 	return strconv.FormatFloat(float64(b)/1e9, 'f', 1, 64) + " GB"
 }
 
+// note records an event from outside the sample loop, such as a scheduled restart.
+func (w *watch) note(at time.Time, kind, text string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.add(at, kind, text)
+}
+
 func (w *watch) add(at time.Time, kind, text string) {
 	w.nextID++
 	w.events = append(w.events, Event{ID: w.nextID, At: at, Kind: kind, Text: text})

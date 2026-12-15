@@ -677,3 +677,46 @@ func (s *Service) HostPropertiesSet(ctx context.Context, hostID string, values m
 	}
 	return hostError(rec, resp)
 }
+
+// HostSchedule is a host's daily restart setting.
+type HostSchedule struct {
+	Enabled bool   `json:"enabled"`
+	At      string `json:"at"`
+	LastRun string `json:"last_run"`
+}
+
+// HostScheduleGet returns a host's daily restart setting.
+func (s *Service) HostScheduleGet(ctx context.Context, hostID string) (HostSchedule, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return HostSchedule{}, err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/schedule", nil, "", false, hostHTTP)
+	if err != nil {
+		return HostSchedule{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return HostSchedule{}, hostError(rec, resp)
+	}
+	var out HostSchedule
+	return out, json.NewDecoder(resp.Body).Decode(&out)
+}
+
+// HostScheduleSet changes a host's daily restart setting.
+func (s *Service) HostScheduleSet(ctx context.Context, hostID string, sch HostSchedule) error {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]any{"enabled": sch.Enabled, "at": sch.At})
+	resp, err := s.callHost(ctx, rec, http.MethodPut, "/api/schedule", bytes.NewReader(body), "application/json", true, hostHTTP)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	return hostError(rec, resp)
+}

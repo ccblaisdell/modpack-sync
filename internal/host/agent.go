@@ -68,6 +68,8 @@ type Agent struct {
 //	GET  /api/crash-reports/{name}    one crash report's text (token)
 //	GET  /api/properties              editable server settings and their rules (open)
 //	PUT  /api/properties {values}     change them; applies at the next start (token)
+//	GET  /api/schedule                daily restart settings (open)
+//	PUT  /api/schedule {enabled, at} change them (token)
 //	GET  /api/metrics                 latest server and machine sample (open)
 //	GET  /api/events?since=ID         alerts after ID (open)
 //	GET  /api/access                  whitelist, ops and bans (open)
@@ -102,6 +104,8 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("GET /api/crash-reports/{name}", a.write(a.handleCrashRead))
 	mux.HandleFunc("GET /api/properties", a.handleProperties)
 	mux.HandleFunc("PUT /api/properties", a.write(a.handlePropertiesPut))
+	mux.HandleFunc("GET /api/schedule", a.handleScheduleGet)
+	mux.HandleFunc("PUT /api/schedule", a.write(a.handleSchedulePut))
 	mux.HandleFunc("GET /api/metrics", a.handleMetrics)
 	mux.HandleFunc("GET /api/events", a.handleEvents)
 	mux.HandleFunc("GET /api/access", a.handleAccess)
@@ -688,4 +692,26 @@ func (a *Agent) handlePropertiesPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeHostJSON(w, http.StatusOK, map[string]any{"ok": true, "applies": "at the next start"})
+}
+
+func (a *Agent) handleScheduleGet(w http.ResponseWriter, r *http.Request) {
+	s, err := a.Host.LoadSchedule()
+	if err != nil {
+		writeHostError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, s)
+}
+
+func (a *Agent) handleSchedulePut(w http.ResponseWriter, r *http.Request) {
+	var req Schedule
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	if err := a.Host.SaveSchedule(req); err != nil {
+		writeHostError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, req)
 }
