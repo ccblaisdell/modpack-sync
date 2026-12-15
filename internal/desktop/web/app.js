@@ -489,7 +489,7 @@
     var meta = el("div", { class: "meta pmeta" });
     var badge = el("span", { class: "badge" });
     var act = el("button", { type: "button", class: "secondary act" });
-    var extra = el("button", { type: "button", class: "quiet act hidden" });
+    var extra = el("button", { type: "button", class: "danger act hidden" });
     var pmain = el("div", { class: "pmain" }, [nameBtn, meta]);
     var actions = el("div", { class: "pactions" }, [badge, act, extra]);
     var line = el("div", { class: "prow" }, [thumb, pmain, actions]);
@@ -765,7 +765,7 @@
     err.classList.add("hidden");
     var ok = $("sheet-ok");
     ok.textContent = ctx.ok;
-    ok.className = ctx.danger ? "quiet" : "";
+    ok.className = ctx.danger ? "danger" : "";
     ok.disabled = false;
     if (!sheet.open) sheet.showModal();
     var first = fields.querySelector("input, select");
@@ -798,6 +798,42 @@
     e.preventDefault();
     if (sheetCtx && !sheetCtx.busy && sheetCtx.onOk) sheetCtx.onOk(sheetCtx);
   });
+
+  // ---- Confirm dialog: the one in-app question box, in place of window.confirm.
+  // confirmDialog({title, body, ok, danger}) resolves true for OK, and false for Cancel, Escape or close.
+
+  var confirmEl = $("confirm");
+  var confirmResolve = null;
+
+  function finishConfirm(result) {
+    var done = confirmResolve;
+    confirmResolve = null;
+    if (confirmEl.open) confirmEl.close();
+    if (done) done(result);
+  }
+
+  function confirmDialog(opts) {
+    if (confirmResolve) finishConfirm(false);
+    $("confirm-title").textContent = opts.title || "Are you sure?";
+    var body = $("confirm-body");
+    body.textContent = opts.body || "";
+    body.classList.toggle("hidden", !opts.body);
+    var ok = $("confirm-ok");
+    ok.textContent = opts.ok || "OK";
+    ok.className = opts.danger ? "danger" : "";
+    return new Promise(function (resolve) {
+      confirmResolve = resolve;
+      confirmEl.showModal();
+      ok.focus();
+    });
+  }
+
+  confirmEl.addEventListener("cancel", function (e) { e.preventDefault(); finishConfirm(false); });
+  // A close that did not come from a button (for example, the browser closing it) counts as Cancel.
+  // The check on open keeps a close that is still pending from an earlier dialog from answering a newer one.
+  confirmEl.addEventListener("close", function () { if (confirmResolve && !confirmEl.open) finishConfirm(false); });
+  $("confirm-cancel").addEventListener("click", function () { finishConfirm(false); });
+  $("confirm-form").addEventListener("submit", function (e) { e.preventDefault(); finishConfirm(true); });
 
   function noteField(placeholder) {
     var input = el("input", { type: "text", maxlength: "300", placeholder: placeholder, "aria-label": "What changed" });
@@ -1110,7 +1146,7 @@
     if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       var a = document.activeElement;
       var typing = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable);
-      if (!typing && !sheet.open && !drawerOpen() && route.view === "packs") {
+      if (!typing && !sheet.open && !confirmEl.open && !drawerOpen() && route.view === "packs") {
         e.preventDefault();
         $("q").focus();
       }
@@ -1143,6 +1179,39 @@
     conn.title = title;
   }
 
+  // ---- Overview: recent activity, from the host's event log (newest first, up to 20 rows).
+
+  var activitySig = "";
+  var activityWhen = [];   // the time element of each row, so "3 min ago" stays current without a rebuild
+
+  function eventClass(kind) {
+    return String(kind || "").replace(/[^a-z-]/g, "") || "other";
+  }
+
+  function renderActivity(state) {
+    var host = primaryHost(state);
+    var events = ((host && host.events) || []).slice(0, 20);
+    var list = $("activity-list");
+    // Rebuild only when the events change, so the 5-second refresh does not flicker the list.
+    var sig = JSON.stringify(events);
+    if (sig !== activitySig) {
+      activitySig = sig;
+      list.textContent = "";
+      activityWhen = events.map(function (ev) {
+        var when = el("time", { class: "ev-when", datetime: ev.at || "" });
+        if (time(ev.at)) when.title = new Date(time(ev.at)).toLocaleString();
+        list.appendChild(el("li", { class: "event" }, [
+          el("span", { class: "ev-dot ev-" + eventClass(ev.kind), "aria-hidden": "true" }),
+          el("span", { class: "ev-text", text: ev.text || "" }),
+          when
+        ]));
+        return when;
+      });
+    }
+    activityWhen.forEach(function (when, i) { when.textContent = ago(events[i].at); });
+    $("activity-empty").classList.toggle("hidden", events.length > 0);
+  }
+
   // ---- Minecraft server panel
 
   var hostLabels = { start: "Start", stop: "Stop", restart: "Restart" };
@@ -1155,18 +1224,57 @@
     return { text: "Stopped", cls: "warn" };
   }
 
+  // hostCard: the header has the name, status and Start / Stop / Restart. The details are label and value pairs.
   function hostCard(h, canAct) {
     var st = hostStatus(h);
-    var lines = [
-      el("div", { class: "host-title", text: h.name }),
-      el("span", { class: "conn " + st.cls, text: st.text }),
-      el("div", { class: "host-pack", text: h.pack_name ? (h.pack_name + " · v" + h.version) : "No pack yet" })
+    var rows = [
+      ["Pack", [el("span", { text: h.pack_name ? (h.pack_name + " · v" + h.version) : "No pack yet" })]],
+      ["World", [el("span", { text: h.world || "world" })]],
+      ["Updates", updateNodes(h, canAct)]
     ];
-    lines.push(el("div", { class: "host-busy", text: "World: " + (h.world || "world") }));
-    var follow = h.metrics ? h.metrics.follow_updates : true;
-    var followLine = el("div", { class: "host-busy" }, [
-      el("span", { text: follow ? "Updates: this pack follows new versions. " : "Updates: pinned to v" + h.version + ". " })
+    var connect = connectAddress(h.url);
+    if (connect) rows.push(["Connect address", [connectLine(connect)]]);
+    var gauges = gaugeLine(h.metrics);
+    if (gauges) rows.push(["Gauges", [gauges]]);
+    var grid = el("dl", { class: "host-kv" });
+    rows.forEach(function (r) {
+      grid.appendChild(el("dt", { text: r[0] }));
+      grid.appendChild(el("dd", null, r[1]));
+    });
+
+    var tail = [];
+    if (h.busy) tail.push(el("div", { class: "host-busy", text: "Working: " + h.busy + "…" }));
+    if (h.last_error) tail.push(el("div", { class: "host-error", text: "Last error: " + h.last_error }));
+    if (!h.online) tail.push(el("div", { class: "host-busy", text: "Last seen " + ago(h.last_seen) }));
+
+    var btns = ["start", "stop", "restart"].map(function (op) {
+      var cls = { start: "", stop: "danger", restart: "secondary" }[op];
+      var b = el("button", { type: "button", class: cls, text: hostLabels[op] });
+      // Start is only useful when the server is down; Stop and Restart only when it is up.
+      b.disabled = !canAct || (op === "start" && h.state === "running") || (op !== "start" && h.state !== "running");
+      b.addEventListener("click", function () {
+        if (op === "start") { hostAction(h.host_id, op, "", 0); return; }
+        var q = op === "stop" ? "Stop the server?" : "Restart the server?";
+        var opts = op === "stop" ? { danger: true, ok: "Stop" } : { ok: "Restart" };
+        confirmWithPlayers(h.host_id, q, opts).then(function (ok) { if (ok) hostAction(h.host_id, op, "", 0); });
+      });
+      return b;
+    });
+
+    var head = el("div", { class: "host-head" }, [
+      el("div", { class: "host-id" }, [
+        el("div", { class: "host-title", text: h.name }),
+        el("span", { class: "conn " + st.cls, text: st.text })
+      ]),
+      el("div", { class: "host-btns" }, btns)
     ]);
+    return el("div", { class: "host-card card" }, [head, grid].concat(tail));
+  }
+
+  // updateNodes fills the Updates row: whether the server follows new versions, the button that
+  // changes it, and a line when a newer version of the pack is out.
+  function updateNodes(h, canAct) {
+    var follow = h.metrics ? h.metrics.follow_updates : true;
     var followBtn = el("button", { type: "button", class: "secondary", text: follow ? "Pin this version" : "Follow updates" });
     followBtn.disabled = !canAct;
     followBtn.addEventListener("click", function () {
@@ -1177,45 +1285,29 @@
           setTimeout(refresh, 500);
         }).catch(function (e) { toast(e.message); });
       };
-      if (!want || window.confirm("Pin the server to v" + h.version + "? It will not update when new versions are published.")) go();
+      if (want) { go(); return; }
+      confirmDialog({
+        title: "Pin the server to v" + h.version + "?",
+        body: "It will not update when new versions are published.",
+        ok: "Pin version"
+      }).then(function (ok) { if (ok) go(); });
     });
-    followLine.appendChild(followBtn);
-    lines.push(followLine);
+    var nodes = [el("span", { text: follow ? "Follows new versions" : "Pinned to v" + h.version }), followBtn];
     var newer = newerPack(h);
     if (newer) {
-      lines.push(el("div", { class: "host-update" }, [
-        el("span", { text: "Version " + newer.version + " of " + newer.name + " is out (the server runs v" + h.version + "). " }),
-        (function () {
-          var b = el("button", { type: "button", text: "Update server to v" + newer.version });
-          b.disabled = !canAct || !h.online || !!h.busy;
-          b.addEventListener("click", function () {
-            confirmWithPlayers(h.host_id, "Update the server to v" + newer.version + " and restart it?").then(function (ok) {
-              if (ok) hostAction(h.host_id, "sync", h.pack_id, newer.version);
-            });
-          });
-          return b;
-        })()
+      var updateBtn = el("button", { type: "button", text: "Update server to v" + newer.version });
+      updateBtn.disabled = !canAct || !h.online || !!h.busy;
+      updateBtn.addEventListener("click", function () {
+        confirmWithPlayers(h.host_id, "Update the server to v" + newer.version + " and restart it?").then(function (ok) {
+          if (ok) hostAction(h.host_id, "sync", h.pack_id, newer.version);
+        });
+      });
+      nodes.push(el("div", { class: "host-update" }, [
+        el("span", { text: "Version " + newer.version + " of " + newer.name + " is out (the server runs v" + h.version + ")." }),
+        updateBtn
       ]));
     }
-    var connect = connectAddress(h.url);
-    if (connect) lines.push(connectLine(connect));
-    var gauges = gaugeLine(h.metrics);
-    if (gauges) lines.push(gauges);
-    if (h.busy) lines.push(el("div", { class: "host-busy", text: "Working: " + h.busy + "…" }));
-    if (h.last_error) lines.push(el("div", { class: "host-error", text: "Last error: " + h.last_error }));
-    if (!h.online) lines.push(el("div", { class: "host-busy", text: "Last seen " + ago(h.last_seen) }));
-    var btns = ["start", "stop", "restart"].map(function (op) {
-      var b = el("button", { type: "button", class: op === "start" ? "" : "secondary", text: hostLabels[op] });
-      // Start is only useful when the server is down; Stop and Restart only when it is up.
-      b.disabled = !canAct || (op === "start" && h.state === "running") || (op !== "start" && h.state !== "running");
-      b.addEventListener("click", function () {
-        if (op === "start") { hostAction(h.host_id, op, "", 0); return; }
-        var q = op === "stop" ? "Stop the server?" : "Restart the server?";
-        confirmWithPlayers(h.host_id, q).then(function (ok) { if (ok) hostAction(h.host_id, op, "", 0); });
-      });
-      return b;
-    });
-    return el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
+    return nodes;
   }
 
   // primaryHost is the one Minecraft server the UI manages (the first host), or null.
@@ -1223,16 +1315,20 @@
     return ((state && state.hosts) || [])[0] || null;
   }
 
-  // confirmWithPlayers asks before an action that restarts or swaps the server,
-  // and says who is online, since they will be disconnected.
-  function confirmWithPlayers(hostId, question) {
+  // confirmWithPlayers asks before an action that restarts or stops the server,
+  // and says who is online, since they will be disconnected. opts: {ok, danger}.
+  function confirmWithPlayers(hostId, question, opts) {
+    opts = opts || {};
+    var ask = function (body) {
+      return confirmDialog({ title: question, body: body, ok: opts.ok, danger: !!opts.danger });
+    };
     return api("/api/host/players?host_id=" + encodeURIComponent(hostId)).then(function (p) {
       if (p.count > 0) {
-        return window.confirm(question + "\n\n" + p.count + (p.count === 1 ? " player is" : " players are") + " online (" + p.players.join(", ") + ") and will be disconnected.");
+        return ask(p.count + (p.count === 1 ? " player is" : " players are") + " online (" + p.players.join(", ") + ") and will be disconnected.");
       }
-      return window.confirm(question + "\n\nNobody is online right now.");
-    }).catch(function () {
-      return window.confirm(question + "\n\nCould not check who is online.");
+      return ask("Nobody is online right now.");
+    }, function () {
+      return ask("Could not check who is online.");
     });
   }
 
@@ -1360,10 +1456,12 @@
     $("hs-fields").querySelectorAll("[data-key]").forEach(function (c) {
       values[c.dataset.key] = c.type === "checkbox" ? (c.checked ? "true" : "false") : c.value;
     });
-    if (!window.confirm("Save these settings? They take effect the next time the server starts.")) return;
-    api("/api/host/properties", { host_id: hostId, values: values }).then(function () {
-      toast("Saved. They apply at the next start.");
-    }).catch(function (e) { toast(e.message); });
+    confirmDialog({ title: "Save these settings?", body: "They take effect the next time the server starts.", ok: "Save" }).then(function (ok) {
+      if (!ok) return;
+      api("/api/host/properties", { host_id: hostId, values: values }).then(function () {
+        toast("Saved. They apply at the next start.");
+      }).catch(function (e) { toast(e.message); });
+    });
   });
 
   // Daily restart: loaded with the settings form, saved on its own.
@@ -1378,10 +1476,15 @@
     var hostId = settingsOpen;
     if (!hostId) return;
     var on = $("hsch-on").checked, at = $("hsch-at").value || "04:00";
-    if (!window.confirm(on ? "Restart the server every day at " + at + "? Players are disconnected at restart time (the restart waits up to 2 hours for players to leave)." : "Turn off the daily restart?")) return;
-    api("/api/host/schedule", { host_id: hostId, enabled: on, at: at }).then(function () {
-      toast("Restart schedule saved.");
-    }).catch(function (e) { toast(e.message); });
+    var ask = on
+      ? { title: "Restart the server every day at " + at + "?", body: "Players are disconnected at restart time (the restart waits up to 2 hours for players to leave).", ok: "Save schedule" }
+      : { title: "Turn off the daily restart?", ok: "Turn off" };
+    confirmDialog(ask).then(function (ok) {
+      if (!ok) return;
+      api("/api/host/schedule", { host_id: hostId, enabled: on, at: at }).then(function () {
+        toast("Restart schedule saved.");
+      }).catch(function (e) { toast(e.message); });
+    });
   });
 
   // ---- crash reports: read-only. Each report is the server's own text.
@@ -1426,19 +1529,26 @@
     var hostId = host.host_id;
     name = (name || "").trim();
     if (!name) { toast("Type a Minecraft name first."); return; }
-    var words = { whitelist_add: "Add " + name + " to the whitelist?", op: "Make " + name + " an operator? They can run any command.", ban: "Ban " + name + "? They are removed from the server." };
-    var q = words[action];
+    var asks = {
+      whitelist_add: { title: "Add " + name + " to the whitelist?", ok: "Add" },
+      op: { title: "Make " + name + " an operator?", body: "They can run any command.", ok: "Make operator" },
+      ban: { title: "Ban " + name + "?", body: "They are removed from the server.", ok: "Ban", danger: true }
+    };
     var go = function () {
       api("/api/host/access", { host_id: hostId, action: action, name: name }).then(function () {
         if (action === "ban" || action === "op") $("ha-name").value = "";
         loadAccess(hostId);
       }).catch(function (e) { toast(e.message); });
     };
-    if (q) { if (window.confirm(q)) go(); } else { go(); }
+    if (asks[action]) {
+      confirmDialog(asks[action]).then(function (ok) { if (ok) go(); });
+    } else {
+      go();
+    }
   }
 
-  function accessRow(name, label, action, hostId) {
-    var b = el("button", { type: "button", class: "secondary", text: label });
+  function accessRow(name, label, action, hostId, danger) {
+    var b = el("button", { type: "button", class: danger ? "danger" : "secondary", text: label });
     b.addEventListener("click", function () {
       api("/api/host/access", { host_id: hostId, action: action, name: name }).then(function () { loadAccess(hostId); }).catch(function (e) { toast(e.message); });
     });
@@ -1454,19 +1564,19 @@
     var sig = JSON.stringify((c && c.data) || {}) + canAct;
     if (c && sig !== accessSig && c.data) {
       accessSig = sig;
-      var fill = function (id, names, label, action) {
+      var fill = function (id, names, label, action, danger) {
         var list = $(id);
         list.textContent = "";
         if (!names.length) { list.appendChild(el("div", { class: "host-busy", text: "None" })); return; }
         names.forEach(function (n) {
-          var row = accessRow(n, label, action, host.host_id);
+          var row = accessRow(n, label, action, host.host_id, danger);
           row.querySelector("button").disabled = !canAct;
           list.appendChild(row);
         });
       };
-      fill("ha-whitelist", c.data.whitelist || [], "Remove", "whitelist_remove");
-      fill("ha-ops", c.data.ops || [], "Remove op", "deop");
-      fill("ha-banned", c.data.banned || [], "Unban", "pardon");
+      fill("ha-whitelist", c.data.whitelist || [], "Remove", "whitelist_remove", true);
+      fill("ha-ops", c.data.ops || [], "Remove op", "deop", true);
+      fill("ha-banned", c.data.banned || [], "Unban", "pardon", false);
     }
     var disabled = !canAct;
     $("ha-add-white").disabled = disabled;
@@ -1536,7 +1646,7 @@
     cmd = cmd.trim();
     if (!cmd) return;
     if (/^stop\b/i.test(cmd)) {
-      confirmWithPlayers(h.host_id, "Stop the server? It stays down until you start it again.").then(function (ok) {
+      confirmWithPlayers(h.host_id, "Stop the server? It stays down until you start it again.", { danger: true, ok: "Stop" }).then(function (ok) {
         if (ok) sendCommandNow(h, cmd);
       });
       return;
@@ -1644,24 +1754,42 @@
     box.appendChild(worldsPanel(host, !!state.can_publish && host.online && !host.busy));
   }
 
+  // Backup file names: "<stamp>__<pack>__<kind>__<world>.tar.gz" (new) or "<stamp>-<kind>-<world>.tar.gz" (old).
+  // The stamp is UTC, YYYYMMDD-HHMMSS.
+  var BACKUP_NEW = /^(\d{8})-(\d{6})__(.+?)__(scheduled|before-swap)__(.+)\.tar\.gz$/;
+  var BACKUP_OLD = /^(\d{8})-(\d{6})-(scheduled|before-swap)-(.+)\.tar\.gz$/;
+
+  // backupLabel turns a backup file name into "Dec 15, 2:55 PM · Daily backup · world · Pack name".
+  // Names it does not recognise are shown as they are.
+  function backupLabel(name) {
+    var m = BACKUP_NEW.exec(name), pack = "", kind, world;
+    if (m) {
+      pack = m[3]; kind = m[4]; world = m[5];
+    } else {
+      m = BACKUP_OLD.exec(name);
+      if (!m) return name;
+      kind = m[3]; world = m[4];
+    }
+    var d = m[1], t = m[2];
+    var ms = Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +t.slice(0, 2), +t.slice(2, 4), +t.slice(4, 6));
+    if (isNaN(ms)) return name;
+    var parts = [
+      new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+      kind === "scheduled" ? "Daily backup" : "Before a switch",
+      world
+    ];
+    var p = pack ? (lastState && lastState.packs || []).filter(function (x) { return x.pack_id === pack; })[0] : null;
+    if (p && p.name) parts.push(p.name);
+    return parts.join(" · ");
+  }
+
   function worldsPanel(h, canAct) {
     var c = hostWorldCache[h.host_id];
     var box = el("div", { class: "host-worlds" });
     if (c.loading) { box.appendChild(el("div", { class: "host-busy", text: "Loading worlds…" })); return box; }
     if (c.error) { box.appendChild(el("div", { class: "host-error", text: "Cannot load worlds: " + c.error })); return box; }
-    var bar = el("div", { class: "host-world" }, [
-      el("span", { class: "host-busy", text: "Saved worlds and backups" })
-    ]);
-    var backupNow = el("button", { type: "button", class: "secondary", text: "Back up now" });
-    backupNow.disabled = !canAct;
-    backupNow.addEventListener("click", function () {
-      api("/api/host/backup", { host_id: h.host_id }).then(function () {
-        toast("Backing up the running world…");
-        setTimeout(function () { loadWorlds(h.host_id); }, 6000);
-      }).catch(function (e) { toast(e.message); });
-    });
-    bar.appendChild(backupNow);
-    box.appendChild(bar);
+
+    box.appendChild(el("h3", { class: "sub", text: "Saved worlds" }));
     var worlds = c.data.worlds || [];
     if (!worlds.length) {
       box.appendChild(el("div", { class: "host-busy", text: "No saved worlds for this pack yet. The running world is saved when the server stops or switches." }));
@@ -1675,30 +1803,49 @@
         b
       ]));
     });
+
+    var backupNow = el("button", { type: "button", class: "secondary", text: "Back up now" });
+    backupNow.disabled = !canAct;
+    backupNow.addEventListener("click", function () {
+      api("/api/host/backup", { host_id: h.host_id }).then(function () {
+        toast("Backing up the running world…");
+        setTimeout(function () { loadWorlds(h.host_id); }, 6000);
+      }).catch(function (e) { toast(e.message); });
+    });
+    box.appendChild(el("div", { class: "host-world" }, [el("h3", { class: "sub", text: "Backups" }), backupNow]));
+    box.appendChild(el("p", { class: "lead", text: "Restoring makes a new saved world. It does not change the running one." }));
     var backups = c.data.backups || [];
-    if (backups.length) {
-      box.appendChild(el("div", { class: "host-busy", text: "Backups (restoring makes a new saved world; it does not change the running one)" }));
-      backups.forEach(function (b) {
-        var r = el("button", { type: "button", class: "secondary", text: "Restore as new world" });
-        r.disabled = !canAct;
-        r.addEventListener("click", function () {
-          if (!window.confirm("Restore " + b.name + " as a new saved world? Nothing is changed on the running server.")) return;
+    if (!backups.length) box.appendChild(el("div", { class: "host-busy", text: "No backups yet." }));
+    backups.forEach(function (b) {
+      var label = backupLabel(b.name);
+      var r = el("button", { type: "button", class: "secondary", text: "Restore as new world" });
+      r.disabled = !canAct;
+      r.addEventListener("click", function () {
+        confirmDialog({
+          title: "Restore " + label + " as a new saved world?",
+          body: "Nothing is changed on the running server.",
+          ok: "Restore"
+        }).then(function (ok) {
+          if (!ok) return;
           api("/api/host/restore", { host_id: h.host_id, name: b.name }).then(function () {
             toast("Restored as a new world.");
             loadWorlds(h.host_id);
           }).catch(function (e) { toast(e.message); });
         });
-        box.appendChild(el("div", { class: "host-world" }, [
-          el("span", null, [el("span", { class: "host-world-name", text: b.name }), el("span", { class: "host-busy", text: "  " + fmtBytes(b.size_bytes) })]),
-          r
-        ]));
       });
-    }
+      box.appendChild(el("div", { class: "host-world" }, [
+        el("span", null, [
+          el("span", { class: "host-world-name", text: label, title: b.name }),
+          el("span", { class: "host-busy", text: "  " + fmtBytes(b.size_bytes) })
+        ]),
+        r
+      ]));
+    });
     return box;
   }
 
   function activateWorld(h, name) {
-    confirmWithPlayers(h.host_id, "Switch the server to " + name + "? The server restarts. The running world is saved first.").then(function (ok) {
+    confirmWithPlayers(h.host_id, "Switch the server to " + name + "? The server restarts. The running world is saved first.", { ok: "Switch" }).then(function (ok) {
       if (!ok) return;
       api("/api/host/activate", { host_id: h.host_id, world: name }).then(function () {
         toast("Switching to " + name + "…");
@@ -1750,16 +1897,22 @@
     if (!hosts.length || uploading) return;
     var world = $("up-world").value, name = $("up-name").value.trim();
     if (!world || !name) { toast("Pick a world and give it a name."); return; }
-    if (!window.confirm("Upload " + world + " to the server as " + name + "? This can take several minutes for a large world. Minecraft must be closed on this PC.")) return;
-    uploading = true;
-    $("up-btn").disabled = true;
-    toast("Uploading " + world + "…");
-    api("/api/host/upload", { host_id: hosts[0].host_id, instance: $("up-instance").value, world: world, name: name }).then(function () {
-      toast("Saved " + name + " on the server.");
-      loadWorlds(hosts[0].host_id);
-    }).catch(function (e) { toast(e.message); }).then(function () {
-      uploading = false;
-      $("up-btn").disabled = false;
+    confirmDialog({
+      title: "Upload " + world + " to the server as " + name + "?",
+      body: "This can take several minutes for a large world. Minecraft must be closed on this PC.",
+      ok: "Upload"
+    }).then(function (ok) {
+      if (!ok) return;
+      uploading = true;
+      $("up-btn").disabled = true;
+      toast("Uploading " + world + "…");
+      api("/api/host/upload", { host_id: hosts[0].host_id, instance: $("up-instance").value, world: world, name: name }).then(function () {
+        toast("Saved " + name + " on the server.");
+        loadWorlds(hosts[0].host_id);
+      }).catch(function (e) { toast(e.message); }).then(function () {
+        uploading = false;
+        $("up-btn").disabled = false;
+      });
     });
   });
 
@@ -1787,7 +1940,7 @@
         window.prompt("Copy the address:", addr);
       }
     });
-    return el("div", { class: "connect" }, [el("span", { text: "Players connect to" }), code, copy]);
+    return el("span", { class: "connect" }, [code, copy]);
   }
 
   // gaugeLine shows the server's TPS and the machine's load, RAM, disk and temperature.
@@ -1866,6 +2019,7 @@
     var show = canAct && !!host && (state.packs || []).length > 0;
     $("host-run").classList.toggle("hidden", !show);
     $("host-run-btn").disabled = !show || !!host.busy;
+    renderActivity(state);
     renderWorlds(state);
     renderConsole(state);
     renderPlayers(state);
