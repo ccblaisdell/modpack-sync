@@ -127,13 +127,21 @@
       <p class="empty hidden" id="host-empty"></p>
 
       <div class="pane" data-pane="overview">
-        <div id="host-list"></div>
+        <div class="overview">
+          <div id="host-list"></div>
+          <section class="card activity-card" aria-labelledby="activity-title">
+            <h3 class="sub" id="activity-title">Recent activity</h3>
+            <ul class="feed" id="activity-list"></ul>
+            <p class="empty hidden" id="activity-empty">Nothing has happened yet.</p>
+          </section>
+        </div>
       </div>
 
       <div class="pane" data-pane="worlds">
         <div id="host-worlds"></div>
         <div class="host-upload hidden" id="host-upload">
-          <label>Upload a world from this PC <select id="up-instance"></select></label>
+          <h3 class="sub">Upload a world from this PC</h3>
+          <label>Pack on this PC <select id="up-instance"></select></label>
           <label>World <select id="up-world"></select></label>
           <label>Name on the server <input id="up-name" type="text" maxlength="40"></label>
           <button type="button" id="up-btn">Upload to the server</button>
@@ -142,6 +150,7 @@
 
       <div class="pane" data-pane="console">
         <div class="host-console" id="host-console">
+          <h3 class="sub">Log</h3>
           <div class="host-search">
             <input id="hc-search" type="text" maxlength="100" aria-label="Search the log" placeholder="Search the log (press Enter)">
             <button type="button" class="secondary" id="hc-search-clear">Show all</button>
@@ -154,7 +163,8 @@
           </div>
         </div>
         <div class="host-console" id="host-crash">
-          <div class="host-players">Crash reports on the server, newest first. Send the text to someone who can read it when the server keeps stopping.</div>
+          <h3 class="sub">Crash reports</h3>
+          <p class="lead">Newest first. Send the text to someone who can read it when the server keeps stopping.</p>
           <div class="host-mod-list" id="hcr-list"></div>
           <pre class="host-log" id="hcr-text" hidden></pre>
         </div>
@@ -162,9 +172,11 @@
 
       <div class="pane" data-pane="players">
         <div class="host-console">
+          <h3 class="sub">Online now</h3>
           <div class="host-players" id="pl-who">Loading…</div>
         </div>
         <div class="host-console" id="host-access">
+          <h3 class="sub">Whitelist, operators and bans</h3>
           <div class="host-players" id="ha-head"></div>
           <div class="access-grid">
             <div class="access-col"><h3>Whitelist</h3><div id="ha-whitelist"></div></div>
@@ -175,17 +187,19 @@
             <label>Minecraft name <input id="ha-name" type="text" maxlength="16" autocomplete="off"></label>
             <button type="button" id="ha-add-white">Add to whitelist</button>
             <button type="button" class="secondary" id="ha-add-op">Make operator</button>
-            <button type="button" class="secondary" id="ha-add-ban">Ban</button>
+            <button type="button" class="danger" id="ha-add-ban">Ban</button>
           </div>
         </div>
       </div>
 
       <div class="pane" data-pane="mods">
         <div class="host-run hidden" id="host-run">
+          <h3 class="sub">Run a pack on the server</h3>
           <label>Pack <select id="host-pack"></select></label>
           <button type="button" id="host-run-btn">Run on the server</button>
         </div>
         <div class="host-console" id="host-mods">
+          <h3 class="sub">Mods on the server</h3>
           <div class="host-players" id="hm-head"></div>
           <div class="host-mod-list" id="hm-list"></div>
           <p class="lead">Untick a mod that does not run on a server (client-only), then apply. Applying restarts the server.</p>
@@ -195,10 +209,13 @@
 
       <div class="pane" data-pane="settings">
         <div class="host-console" id="host-settings">
+          <h3 class="sub">Server settings</h3>
           <p class="lead">Changes apply the next time the server starts. Other server settings are left as they are.</p>
           <div class="settings-grid" id="hs-fields"></div>
           <div class="host-cmd"><button type="button" id="hs-save">Save settings</button></div>
-          <h3 class="sec" style="margin-top:14px">Daily restart</h3>
+        </div>
+        <div class="host-console" id="host-schedule">
+          <h3 class="sub">Daily restart</h3>
           <p class="lead">The server restarts once a day at this time. If players are online, it waits for them to leave, for up to 2 hours.</p>
           <div class="settings-grid">
             <label class="check"><input type="checkbox" id="hsch-on"><span>Restart every day</span></label>
@@ -220,6 +237,17 @@
     <div class="sheet-actions">
       <button type="button" class="ghost" id="sheet-cancel">Cancel</button>
       <button type="submit" id="sheet-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+  <form class="sheet-form" id="confirm-form" method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p class="sheet-lead pre-line" id="confirm-body"></p>
+    <div class="sheet-actions">
+      <button type="button" class="ghost" id="confirm-cancel">Cancel</button>
+      <button type="submit" id="confirm-ok">OK</button>
     </div>
   </form>
 </dialog>
