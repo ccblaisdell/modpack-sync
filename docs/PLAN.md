@@ -14,7 +14,7 @@ A family shares modpacks and plays on one home Minecraft server.
 - **No Prism Launcher.** The family uses the Modrinth App and the CurseForge App. Prism was used only by the retired v1.
 - **A home server is the always-on store.** The Pack Share server runs there as a systemd user service, next to the Minecraft host. Home Assistant keeps a read-only replica as a backup. PCs may be off.
 - **Publishing is manual.** Work in progress never leaves the builder's PC.
-- **The Minecraft server runs on a separate home machine** (the "host"), in a Docker container (itzg/minecraft-server). The host pulls packs from the home server, so the same file hashes are used everywhere.
+- **The Minecraft server runs on the same always-on home server as the pack store** (the "host"), in a Docker container (itzg/minecraft-server). The host pulls packs from the home server, so the same file hashes are used everywhere.
 - **Only one server, one pack at a time.** Switching packs saves the running world under the old pack first.
 - **Client-only mods are chosen per pack** on the host. Nothing is detected automatically yet.
 - **Packs follow new versions by default.** A pack can be pinned. A bad update rolls back to the previous version and is not retried until a newer version is published.
