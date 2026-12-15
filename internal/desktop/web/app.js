@@ -30,6 +30,13 @@
   var failedIcons = {};
   var openMenu = null;
 
+  // Routes: #/packs, or #/server/<sub> for the server tabs. The server UI targets the first host.
+  var SERVER_SUBS = ["overview", "worlds", "console", "players", "mods", "settings"];
+  var ROUTE_KEY = "packshare.route";
+  var route = { view: "packs", sub: "" };
+  var needLoad = false;   // the active sub-tab has not loaded its data yet
+  var playersCache = {};  // host_id -> {data} or {error}
+
   // ---- Small helpers
 
   function $(id) { return document.getElementById(id); }
@@ -1103,7 +1110,7 @@
     if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       var a = document.activeElement;
       var typing = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable);
-      if (!typing && !sheet.open && !drawerOpen()) {
+      if (!typing && !sheet.open && !drawerOpen() && route.view === "packs") {
         e.preventDefault();
         $("q").focus();
       }
@@ -1208,47 +1215,12 @@
       });
       return b;
     });
-    var cache = hostWorldCache[h.host_id];
-    var toggle = el("button", { type: "button", class: "secondary", text: cache && cache.open ? "Hide worlds" : "Worlds" });
-    toggle.addEventListener("click", function () {
-      if (cache && cache.open) { delete hostWorldCache[h.host_id]; renderServer(lastState); }
-      else loadWorlds(h.host_id);
-    });
-    btns.push(toggle);
-    var conCache = consoleCache[h.host_id];
-    var conToggle = el("button", { type: "button", class: "secondary", text: conCache && conCache.open ? "Hide console" : "Console" });
-    conToggle.addEventListener("click", function () {
-      if (conCache && conCache.open) { delete consoleCache[h.host_id]; renderServer(lastState); }
-      else loadConsole(h.host_id);
-    });
-    btns.push(conToggle);
-    var modsToggle = el("button", { type: "button", class: "secondary", text: modsOpen === h.host_id ? "Hide mods" : "Mods" });
-    modsToggle.addEventListener("click", function () {
-      if (modsOpen === h.host_id) { modsOpen = ""; renderServer(lastState); }
-      else loadMods(h.host_id);
-    });
-    btns.push(modsToggle);
-    var accToggle = el("button", { type: "button", class: "secondary", text: accessOpen === h.host_id ? "Hide access" : "Access" });
-    accToggle.addEventListener("click", function () {
-      if (accessOpen === h.host_id) { accessOpen = ""; renderServer(lastState); }
-      else loadAccess(h.host_id);
-    });
-    btns.push(accToggle);
-    var crashToggle = el("button", { type: "button", class: "secondary", text: crashOpen === h.host_id ? "Hide crashes" : "Crash reports" });
-    crashToggle.addEventListener("click", function () {
-      if (crashOpen === h.host_id) { crashOpen = ""; renderServer(lastState); }
-      else loadCrashes(h.host_id);
-    });
-    btns.push(crashToggle);
-    var setToggle = el("button", { type: "button", class: "secondary", text: settingsOpen === h.host_id ? "Hide settings" : "Settings" });
-    setToggle.addEventListener("click", function () {
-      if (settingsOpen === h.host_id) { settingsOpen = ""; renderServer(lastState); }
-      else loadSettings(h.host_id);
-    });
-    btns.push(setToggle);
-    var card = el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
-    if (cache && cache.open) card.appendChild(worldsPanel(h, canAct && !h.busy));
-    return card;
+    return el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
+  }
+
+  // primaryHost is the one Minecraft server the UI manages (the first host), or null.
+  function primaryHost(state) {
+    return ((state && state.hosts) || [])[0] || null;
   }
 
   // confirmWithPlayers asks before an action that restarts or swaps the server,
@@ -1266,12 +1238,10 @@
 
   // ---- mods: which mods the server runs. Changes take effect when the pack is applied.
 
-  var modsOpen = "";    // host_id whose mod list is open
   var modsCache = {};   // host_id -> {data} or {error}
   var modsSig = "";     // last rendered list, so the periodic refresh does not rebuild it
 
   function loadMods(hostId) {
-    modsOpen = hostId;
     return api("/api/host/mods?host_id=" + encodeURIComponent(hostId)).then(function (d) {
       modsCache[hostId] = { data: d };
       renderServer(lastState);
@@ -1291,14 +1261,19 @@
   }
 
   function renderMods(state) {
-    var box = $("host-mods");
-    var c = modsOpen && modsCache[modsOpen];
-    if (!c) { box.classList.add("hidden"); return; }
-    box.classList.remove("hidden");
+    var host = primaryHost(state);
+    if (!host) return;
+    var c = modsCache[host.host_id];
     var canAct = !!state.can_publish;
-    var host = (state.hosts || []).filter(function (h) { return h.host_id === modsOpen; })[0];
     var head = $("hm-head");
     var list = $("hm-list");
+    if (!c) {
+      head.textContent = "Loading…";
+      list.textContent = "";
+      modsSig = "";
+      $("hm-apply").disabled = true;
+      return;
+    }
     if (c.error) {
       head.textContent = "Cannot load mods: " + c.error;
       list.textContent = "";
@@ -1316,7 +1291,7 @@
         var cb = el("input", { type: "checkbox", "aria-label": m.name });
         cb.checked = !m.excluded;
         cb.disabled = !canAct || !(host && host.online);
-        cb.addEventListener("change", function () { setExcluded(modsOpen, m.path, !cb.checked); });
+        cb.addEventListener("change", function () { setExcluded(host.host_id, m.path, !cb.checked); });
         list.appendChild(el("label", { class: "host-mod" + (m.excluded ? " off" : "") }, [cb, el("span", { text: m.name })]));
       });
       if (!d.mods.length) list.textContent = "No mods in this pack.";
@@ -1326,7 +1301,7 @@
   }
 
   $("hm-apply").addEventListener("click", function () {
-    var host = (lastState && lastState.hosts || []).filter(function (h) { return h.host_id === modsOpen; })[0];
+    var host = primaryHost(lastState);
     if (!host) return;
     confirmWithPlayers(host.host_id, "Apply the mod list and restart the server?").then(function (ok) {
       if (!ok) return;
@@ -1339,12 +1314,11 @@
 
   // ---- settings: the form is built when opened, so typing is not interrupted by refreshes.
 
-  var settingsOpen = "";
+  var settingsOpen = "";   // host_id whose settings form is loaded (empty when the load failed)
   var settingsSpecs = [];
 
   function loadSettings(hostId) {
     settingsOpen = hostId;
-    renderServer(lastState);
     loadSchedule(hostId);
     api("/api/host/properties?host_id=" + encodeURIComponent(hostId)).then(function (d) {
       settingsSpecs = d.specs || [];
@@ -1376,7 +1350,6 @@
     }).catch(function (e) {
       toast(e.message);
       settingsOpen = "";
-      renderServer(lastState);
     });
   }
 
@@ -1390,8 +1363,6 @@
     if (!window.confirm("Save these settings? They take effect the next time the server starts.")) return;
     api("/api/host/properties", { host_id: hostId, values: values }).then(function () {
       toast("Saved. They apply at the next start.");
-      settingsOpen = "";
-      renderServer(lastState);
     }).catch(function (e) { toast(e.message); });
   });
 
@@ -1415,11 +1386,7 @@
 
   // ---- crash reports: read-only. Each report is the server's own text.
 
-  var crashOpen = "";
-
   function loadCrashes(hostId) {
-    crashOpen = hostId;
-    renderServer(lastState);
     api("/api/host/crash-reports?host_id=" + encodeURIComponent(hostId)).then(function (list) {
       var box = $("hcr-list");
       box.textContent = "";
@@ -1438,20 +1405,12 @@
     }).catch(function (e) { toast(e.message); });
   }
 
-  function renderCrash(state) {
-    var box = $("host-crash");
-    if (!crashOpen) { box.classList.add("hidden"); return; }
-    box.classList.remove("hidden");
-  }
-
   // ---- access: whitelist, operators and bans. Changes go through the running server.
 
-  var accessOpen = "";
   var accessCache = {};   // host_id -> {data} or {error}
   var accessSig = "";
 
   function loadAccess(hostId) {
-    accessOpen = hostId;
     return api("/api/host/access?host_id=" + encodeURIComponent(hostId)).then(function (d) {
       accessCache[hostId] = { data: d };
       renderServer(lastState);
@@ -1462,8 +1421,9 @@
   }
 
   function accessChange(action, name) {
-    var hostId = accessOpen;
-    if (!hostId) return;
+    var host = primaryHost(lastState);
+    if (!host) return;
+    var hostId = host.host_id;
     name = (name || "").trim();
     if (!name) { toast("Type a Minecraft name first."); return; }
     var words = { whitelist_add: "Add " + name + " to the whitelist?", op: "Make " + name + " an operator? They can run any command.", ban: "Ban " + name + "? They are removed from the server." };
@@ -1486,22 +1446,20 @@
   }
 
   function renderAccess(state) {
-    var box = $("host-access");
-    var c = accessOpen && accessCache[accessOpen];
-    if (!c) { box.classList.add("hidden"); return; }
-    box.classList.remove("hidden");
-    var host = (state.hosts || []).filter(function (h) { return h.host_id === accessOpen; })[0];
-    var canAct = !!state.can_publish && !!host && host.online;
-    $("ha-head").textContent = c.error ? "Cannot load access lists: " + c.error : (host ? host.name : "") + " · changes apply to the running server";
-    var sig = JSON.stringify(c.data || {}) + canAct;
-    if (sig !== accessSig && c.data) {
+    var host = primaryHost(state);
+    if (!host) return;
+    var c = accessCache[host.host_id];
+    var canAct = !!state.can_publish && host.online;
+    $("ha-head").textContent = !c ? "Loading…" : c.error ? "Cannot load access lists: " + c.error : host.name + " · changes apply to the running server";
+    var sig = JSON.stringify((c && c.data) || {}) + canAct;
+    if (c && sig !== accessSig && c.data) {
       accessSig = sig;
       var fill = function (id, names, label, action) {
         var list = $(id);
         list.textContent = "";
         if (!names.length) { list.appendChild(el("div", { class: "host-busy", text: "None" })); return; }
         names.forEach(function (n) {
-          var row = accessRow(n, label, action, accessOpen);
+          var row = accessRow(n, label, action, host.host_id);
           row.querySelector("button").disabled = !canAct;
           list.appendChild(row);
         });
@@ -1521,16 +1479,40 @@
   $("ha-add-op").addEventListener("click", function () { accessChange("op", $("ha-name").value); });
   $("ha-add-ban").addEventListener("click", function () { accessChange("ban", $("ha-name").value); });
 
-  // ---- console: the server log and commands. Open consoles refresh with the page.
+  // ---- players: who is online. Loaded when the Players tab opens, and again on each refresh while it is open.
 
-  var consoleCache = {};   // host_id -> {open, text, players, error, reply}
+  function loadPlayers(hostId) {
+    return api("/api/host/players?host_id=" + encodeURIComponent(hostId)).then(function (d) {
+      playersCache[hostId] = { data: d };
+      renderServer(lastState);
+    }).catch(function (e) {
+      playersCache[hostId] = { error: e.message };
+      renderServer(lastState);
+    });
+  }
+
+  function renderPlayers(state) {
+    var host = primaryHost(state);
+    if (!host) return;
+    var c = playersCache[host.host_id];
+    var text;
+    if (!c) text = "Loading…";
+    else if (c.error) text = c.error;
+    else if (!c.data.count) text = "Nobody online.";
+    else text = "Online (" + c.data.count + "): " + c.data.players.join(", ");
+    $("pl-who").textContent = text;
+  }
+
+  // ---- console: the server log and commands. The Console tab refreshes with the page while it is open.
+
+  var consoleCache = {};   // host_id -> {text, players, error, reply}
   var consoleDraft = {};   // host_id -> text typed in the command box, kept across redraws
 
   var consoleQuery = {};   // host_id -> search text for the log
 
   function loadConsole(hostId) {
     var prev = consoleCache[hostId] || {};
-    consoleCache[hostId] = { open: true, text: prev.text || "", players: prev.players, error: "", reply: prev.reply || "" };
+    consoleCache[hostId] = { text: prev.text || "", players: prev.players, error: "", reply: prev.reply || "" };
     var q = consoleQuery[hostId] ? "&q=" + encodeURIComponent(consoleQuery[hostId]) : "";
     return Promise.all([
       api("/api/host/console?host_id=" + encodeURIComponent(hostId) + "&lines=300" + q),
@@ -1547,12 +1529,6 @@
       if (!c) return;
       c.error = e.message;
       renderServer(lastState);
-    });
-  }
-
-  function refreshConsoles() {
-    Object.keys(consoleCache).forEach(function (id) {
-      if (consoleCache[id] && consoleCache[id].open) loadConsole(id);
     });
   }
 
@@ -1583,14 +1559,10 @@
   // renderConsole updates the one console section in place. Its command box is
   // never rebuilt, so typing is not interrupted by the periodic refresh.
   function renderConsole(state) {
-    var hosts = state.hosts || [];
-    var open = null;
-    hosts.forEach(function (h) { if (!open && consoleCache[h.host_id] && consoleCache[h.host_id].open) open = h; });
-    var box = $("host-console");
-    if (!open) { box.classList.add("hidden"); return; }
-    box.classList.remove("hidden");
-    var c = consoleCache[open.host_id];
-    var canAct = !!state.can_publish && open.online;
+    var host = primaryHost(state);
+    if (!host) return;
+    var c = consoleCache[host.host_id] || {};
+    var canAct = !!state.can_publish && host.online;
     var p = c.players;
     var who = !p ? "Players: …" : p.count === 0 ? "Nobody online." : "Online (" + p.count + "): " + p.players.join(", ");
     $("hc-players").textContent = c.error ? "Cannot reach the server: " + c.error : who;
@@ -1603,9 +1575,9 @@
       log.dataset.shown = "1";
     }
     var input = $("hc-input");
-    if (input.dataset.host !== open.host_id) {
-      input.dataset.host = open.host_id;
-      input.value = consoleDraft[open.host_id] || "";
+    if (input.dataset.host !== host.host_id) {
+      input.dataset.host = host.host_id;
+      input.value = consoleDraft[host.host_id] || "";
     }
     input.disabled = !canAct;
     $("hc-send").disabled = !canAct;
@@ -1652,15 +1624,24 @@
   }
 
   function loadWorlds(hostId) {
-    hostWorldCache[hostId] = { open: true, loading: true };
+    hostWorldCache[hostId] = { loading: true };
     renderServer(lastState);
     return api("/api/host/worlds?host_id=" + encodeURIComponent(hostId)).then(function (d) {
-      hostWorldCache[hostId] = { open: true, data: d };
+      hostWorldCache[hostId] = { data: d };
       renderServer(lastState);
     }).catch(function (e) {
-      hostWorldCache[hostId] = { open: true, error: e.message };
+      hostWorldCache[hostId] = { error: e.message };
       renderServer(lastState);
     });
+  }
+
+  // renderWorlds fills the Worlds tab with the cached list for the primary host.
+  function renderWorlds(state) {
+    var host = primaryHost(state);
+    var box = $("host-worlds");
+    box.textContent = "";
+    if (!host || !hostWorldCache[host.host_id]) return;
+    box.appendChild(worldsPanel(host, !!state.can_publish && host.online && !host.busy));
   }
 
   function worldsPanel(h, canAct) {
@@ -1840,14 +1821,33 @@
     }).catch(function (e) { toast(e.message); });
   }
 
+  // serverPill sets the header status for the primary host. It is hidden when there is no host.
+  function serverPill(state) {
+    var pill = $("srv-pill");
+    var h = primaryHost(state);
+    if (!h) { pill.classList.add("hidden"); return; }
+    var st = hostStatus(h);
+    var text;
+    if (!h.online) text = "Offline";
+    else if (h.state === "running" && h.metrics && h.metrics.paused) text = "Asleep";
+    else if (h.state === "running") {
+      var players = h.metrics && h.metrics.players;
+      text = "Running" + (Array.isArray(players) ? " · " + players.length + " online" : "");
+    } else if (h.state === "absent") text = "Not set up";
+    else text = "Stopped";
+    pill.textContent = "Server: " + text;
+    pill.title = st.text;
+    pill.className = "conn srv-pill " + st.cls;
+    pill.classList.remove("hidden");
+  }
+
   function renderServer(state) {
     var hosts = state.hosts || [];
+    var host = primaryHost(state);
     var canAct = !!state.can_publish;
     var box = $("host-list");
     box.textContent = "";
-    hosts.forEach(function (h) {
-      box.appendChild(hostCard(h, canAct && h.online && !h.busy));
-    });
+    if (host) box.appendChild(hostCard(host, canAct && host.online && !host.busy));
 
     var msg = "";
     if (!state.server_ok) msg = "Cannot reach the Pack Share server, so the Minecraft server cannot be managed right now.";
@@ -1863,20 +1863,22 @@
       sel.appendChild(el("option", { value: p.pack_id + "|" + p.version, text: p.name + " · v" + p.version }));
     });
     if (prev) sel.value = prev;
-    var show = canAct && hosts.length > 0 && (state.packs || []).length > 0;
+    var show = canAct && !!host && (state.packs || []).length > 0;
     $("host-run").classList.toggle("hidden", !show);
-    $("host-run-btn").disabled = !show || hosts.some(function (h) { return !!h.busy; });
+    $("host-run-btn").disabled = !show || !!host.busy;
+    renderWorlds(state);
     renderConsole(state);
+    renderPlayers(state);
     renderMods(state);
     renderAccess(state);
-    renderCrash(state);
-    $("host-settings").classList.toggle("hidden", !settingsOpen);
-    var up = canAct && hosts.length > 0;
+    var up = canAct && !!host;
     $("host-upload").classList.toggle("hidden", !up);
     if (up) {
       fillUploadInstances(state);
       $("up-btn").disabled = uploading || !$("up-world").value;
     }
+    serverPill(state);
+    applyView();
   }
 
   $("host-run-btn").addEventListener("click", function () {
@@ -1901,13 +1903,105 @@
     });
   }
 
+  // ---- Routing: #/packs and #/server/<sub>. The last route is remembered for the next open.
+
+  function parseRoute(hash) {
+    var parts = String(hash || "").replace(/^#/, "").split("/").filter(Boolean);
+    if (parts[0] === "server") {
+      return { view: "server", sub: SERVER_SUBS.indexOf(parts[1]) !== -1 ? parts[1] : "overview" };
+    }
+    return { view: "packs", sub: "" };
+  }
+
+  function routeHash(r) {
+    return r.view === "server" ? "#/server/" + r.sub : "#/packs";
+  }
+
+  function readRoute() {
+    try { return window.localStorage.getItem(ROUTE_KEY) || ""; } catch (e) { return ""; }
+  }
+
+  function writeRoute(hash) {
+    try { window.localStorage.setItem(ROUTE_KEY, hash); } catch (e) { /* Blocked storage: the route is not remembered. */ }
+  }
+
+  function markCurrent(a, on) {
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+
+  // applyView shows the active view, sub-tab and pane, and the header controls that belong to the Packs view.
+  function applyView() {
+    var server = route.view === "server";
+    var host = primaryHost(lastState);
+    $("view-packs").classList.toggle("hidden", server);
+    $("view-server").classList.toggle("hidden", !server);
+    $("search-wrap").classList.toggle("hidden", server);
+    $("check-now").classList.toggle("hidden", server);
+    markCurrent($("tab-packs"), !server);
+    markCurrent($("tab-server"), server);
+    Array.prototype.forEach.call(document.querySelectorAll("#sub-tabs a"), function (a) {
+      markCurrent(a, server && a.dataset.sub === route.sub);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#view-server [data-pane]"), function (p) {
+      p.classList.toggle("hidden", !server || !host || p.dataset.pane !== route.sub);
+    });
+    var empty = $("host-empty");
+    if (server && !lastState) {
+      empty.textContent = "Loading…";
+      empty.classList.remove("hidden");
+    }
+  }
+
+  // Each server tab loads its own data once, when it opens (or when the first state arrives).
+  var SUB_LOADERS = {
+    overview: null,
+    worlds: loadWorlds,
+    console: function (hostId) { loadConsole(hostId); loadCrashes(hostId); },
+    players: function (hostId) { loadPlayers(hostId); loadAccess(hostId); },
+    mods: loadMods,
+    settings: loadSettings
+  };
+
+  function maybeLoad() {
+    if (!needLoad || !lastState) return;
+    needLoad = false;
+    var host = primaryHost(lastState);
+    if (route.view !== "server" || !host) return;
+    var loader = SUB_LOADERS[route.sub];
+    if (loader) loader(host.host_id);
+  }
+
+  // refreshActive keeps the open tab current: the console and the players list poll.
+  function refreshActive() {
+    var host = primaryHost(lastState);
+    if (route.view !== "server" || !host) return;
+    if (route.sub === "console") loadConsole(host.host_id);
+    else if (route.sub === "players") loadPlayers(host.host_id);
+  }
+
+  function showRoute(hash) {
+    var r = parseRoute(hash);
+    var canon = routeHash(r);
+    var changed = route.view !== r.view || route.sub !== r.sub;
+    route = r;
+    if (window.location.hash !== canon) history.replaceState(null, "", canon);
+    writeRoute(canon);
+    applyView();
+    if (changed) {
+      needLoad = true;
+      maybeLoad();
+    }
+  }
+
   function refresh() {
     return api("/api/state").then(function (state) {
       lastState = state;
       canPublish = !!state.can_publish;
       renderBanner(state);
       render();
-      refreshConsoles();
+      if (needLoad) maybeLoad();
+      else refreshActive();
     }).catch(function (e) {
       var conn = $("conn");
       conn.textContent = "Offline";
@@ -1933,6 +2027,11 @@
       setTimeout(refresh, 1500);
     }).catch(function (e) { toast(e.message); });
   });
+
+  // A page opened with no hash goes back to the last route, or to Packs.
+  window.addEventListener("hashchange", function () { showRoute(window.location.hash); });
+  var startHash = window.location.hash && window.location.hash !== "#" ? window.location.hash : (readRoute() || "#/packs");
+  showRoute(startHash);
 
   refresh();
   setInterval(refresh, 5000);
