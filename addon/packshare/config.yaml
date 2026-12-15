@@ -1,5 +1,5 @@
 name: Pack Share
-version: "0.6.0"
+version: "0.7.0"
 slug: packshare
 description: Stores published modpack versions and notifies Home Assistant when one is published.
 arch:
@@ -16,6 +16,8 @@ ports:
 options:
   publish_token: ""
   notify_target: ""
+  replica_of: ""
 schema:
   publish_token: password?
   notify_target: "str?"
+  replica_of: "str?"

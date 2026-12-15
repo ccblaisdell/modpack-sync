@@ -13,7 +13,10 @@ import (
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
 )
 
-var errHashMismatch = errors.New("body sha256 does not match the URL")
+var (
+	errHashMismatch = errors.New("body sha256 does not match the URL")
+	errSizeMismatch = errors.New("body size does not match the manifest")
+)
 
 // handleGetBlob serves a stored blob. HEAD works too, so clients can check
 // which blobs exist without downloading them.
@@ -55,7 +58,7 @@ func (s *Server) handlePutBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, s.maxBlob)
-	existed, err := s.storeBlob(sha, r.Body)
+	existed, err := s.storeBlob(sha, r.Body, -1)
 	switch {
 	case err == nil:
 	case errors.Is(err, errHashMismatch):
@@ -76,9 +79,9 @@ func (s *Server) handlePutBlob(w http.ResponseWriter, r *http.Request) {
 }
 
 // storeBlob streams body into a temp file beside the final path, verifies its
-// SHA-256, and renames it into place. existed reports whether the blob was
-// already present before this call.
-func (s *Server) storeBlob(sha string, body io.Reader) (existed bool, err error) {
+// SHA-256 (and its size, if size is not negative), and renames it into place.
+// existed reports whether the blob was already present before this call.
+func (s *Server) storeBlob(sha string, body io.Reader, size int64) (existed bool, err error) {
 	dir := filepath.Join(s.dir, "blobs", sha[:2])
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
@@ -96,9 +99,14 @@ func (s *Server) storeBlob(sha string, body io.Reader) (existed bool, err error)
 	}()
 
 	h := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(tmp, h), body); err != nil {
+	n, err := io.Copy(io.MultiWriter(tmp, h), body)
+	if err != nil {
 		tmp.Close()
 		return false, err
+	}
+	if size >= 0 && n != size {
+		tmp.Close()
+		return false, errSizeMismatch
 	}
 	if hex.EncodeToString(h.Sum(nil)) != sha {
 		tmp.Close()
