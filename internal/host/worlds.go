@@ -269,7 +269,10 @@ func (h *Host) retire(s State) error {
 	if err := replaceTree(live, filepath.Join(h.packWorlds(s.PackID), level)); err != nil {
 		return err
 	}
-	if err := h.backupWorld(live, "before-swap-"+level); err != nil {
+	if err := h.backupWorld(live, s.PackID, kindBeforeSwap, level); err != nil {
+		return err
+	}
+	if err := h.pruneBackups(s.PackID); err != nil {
 		return err
 	}
 	return os.RemoveAll(live)
@@ -318,13 +321,13 @@ func (h *Host) pickWorld(pack string) string {
 	return best
 }
 
-// backupWorld archives a world folder into the backups folder.
-func (h *Host) backupWorld(src, label string) error {
+// backupWorld archives a world folder into the backups folder, named for its pack,
+// kind and world (see backupFileName).
+func (h *Host) backupWorld(src, pack, kind, world string) error {
 	if err := os.MkdirAll(h.backupsDir(), 0o755); err != nil {
 		return err
 	}
-	stamp := h.now().Format("20060102-150405")
-	dst := filepath.Join(h.backupsDir(), stamp+"-"+label+".tar.gz")
+	dst := filepath.Join(h.backupsDir(), backupFileName(h.now(), pack, kind, world))
 	f, err := os.Create(dst)
 	if err != nil {
 		return err
