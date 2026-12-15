@@ -130,12 +130,12 @@ func TestPlayersNobodyOnline(t *testing.T) {
 }
 
 func TestConsoleStripsColour(t *testing.T) {
-	h := &Host{Cfg: DefaultConfig(t.TempDir()), Runner: &logRunner{out: "\x1b[32m[Server thread/INFO]\x1b[0m started\n"}}
+	h := &Host{Cfg: DefaultConfig(t.TempDir()), Runner: &logRunner{out: "\x1b[32m[Server thread/INFO]\x1b[0m started\r\n>....\x1b[K[16:52] done\r\n"}}
 	text, err := h.Console(context.Background(), 50)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text != "[Server thread/INFO] started\n" {
+	if text != "[Server thread/INFO] started\n[16:52] done\n" {
 		t.Errorf("console = %q", text)
 	}
 }

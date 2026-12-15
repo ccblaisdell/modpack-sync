@@ -188,8 +188,16 @@ func (h *Host) Console(ctx context.Context, lines int) (string, error) {
 
 var ansiRE = regexp.MustCompile("\x1b\\[[0-9;?]*[a-zA-Z]")
 
+// promptRE matches the "> ...." prompt the server's terminal writes in front of a line.
+var promptRE = regexp.MustCompile(`(?m)^>\.+`)
+
+// stripANSI turns the server's terminal output into plain log lines.
 func stripANSI(s string) string {
-	return ansiRE.ReplaceAllString(s, "")
+	s = ansiRE.ReplaceAllString(s, "")
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	s = promptRE.ReplaceAllString(s, "")
+	return s
 }
 
 func (h *Host) rconPasswordFile() string { return filepath.Join(h.Cfg.Root, "rcon.password") }
