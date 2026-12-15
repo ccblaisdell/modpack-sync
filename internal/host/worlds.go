@@ -212,8 +212,9 @@ func (h *Host) ImportWorld(name, zipPath string, overwrite bool) error {
 }
 
 // DownloadWorld writes a saved world of the running pack as a zip. The zip has
-// the world folder at its root, under the world's name.
-func (h *Host) DownloadWorld(name string, w io.Writer) error {
+// the world folder at its root, under the world's name. When name is the running
+// world, its live files are saved first so the zip is current.
+func (h *Host) DownloadWorld(ctx context.Context, name string, w io.Writer) error {
 	s, err := LoadState(h.stateFile())
 	if err != nil {
 		return err
@@ -224,11 +225,33 @@ func (h *Host) DownloadWorld(name string, w io.Writer) error {
 	if err := ValidWorldName(name); err != nil {
 		return err
 	}
+	if name == activeLevel(s) {
+		if err := h.saveRunningForDownload(ctx, s); err != nil {
+			return err
+		}
+	}
 	dir := filepath.Join(h.packWorlds(s.PackID), name)
 	if _, err := os.Stat(filepath.Join(dir, "level.dat")); err != nil {
 		return ErrNoWorld
 	}
 	return zipTree(dir, name, w)
+}
+
+// saveRunningForDownload copies the live running world into the store. If the
+// server answers RCON, it flushes and pauses world writes for the copy, and
+// resumes them afterwards. If RCON fails, the server is asleep or stopped, so
+// the files are not changing and the copy can go ahead without it.
+func (h *Host) saveRunningForDownload(ctx context.Context, s State) error {
+	live := h.liveWorld(activeLevel(s))
+	if _, err := os.Stat(filepath.Join(live, "level.dat")); err != nil {
+		return nil
+	}
+	if _, err := h.rconCall(ctx, "save-off"); err == nil {
+		defer h.rconCall(context.Background(), "save-on")
+		// A failed flush still leaves the copy as good as the files on disk.
+		h.rconCall(ctx, "save-all flush")
+	}
+	return h.saveActive(s)
 }
 
 // retire saves the running world into the pack's store, backs it up, and removes

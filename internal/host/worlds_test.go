@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -235,7 +236,7 @@ func TestDownloadRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := h.DownloadWorld("orig", &buf); err != nil {
+	if err := h.DownloadWorld(context.Background(), "orig", &buf); err != nil {
 		t.Fatal(err)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
@@ -254,6 +255,39 @@ func TestDownloadRoundTrip(t *testing.T) {
 	os.WriteFile(tmp, buf.Bytes(), 0o644)
 	if err := h.ImportWorld("copy", tmp, false); err != nil {
 		t.Errorf("re-import of a download: %v", err)
+	}
+}
+
+func TestDownloadRunningWorldSavesLiveFilesFirst(t *testing.T) {
+	h, root := running(t, "")
+	// The stored copy is older than the running world: it lacks a region file.
+	writeFile(t, filepath.Join(root, "worlds", "xgcqe8qo", "world", "level.dat"), "stored")
+	writeFile(t, filepath.Join(root, "data", "world", "level.dat"), "running")
+	writeFile(t, filepath.Join(root, "data", "world", "region", "r.1.0.mca"), "new region")
+
+	var buf bytes.Buffer
+	if err := h.DownloadWorld(context.Background(), "world", &buf); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		got[f.Name] = string(b)
+	}
+	if got["world/region/r.1.0.mca"] != "new region" {
+		t.Errorf("zip entries = %v, want world/region/r.1.0.mca from the live world", got)
+	}
+	if got["world/level.dat"] != "running" {
+		t.Errorf("level.dat = %q, want the live copy", got["world/level.dat"])
 	}
 }
 
