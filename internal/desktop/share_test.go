@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ccblaisdell/modpack-sync/internal/client"
+	"github.com/ccblaisdell/modpack-sync/internal/version"
 )
 
 // addLocalCF creates a CurseForge instance on the subscriber PC that no pack owns yet.
@@ -62,6 +63,9 @@ func (r *rig) ownRequests() []client.ShareRequest {
 }
 
 func TestInventoryPushedEachPassWithToken(t *testing.T) {
+	saved := version.Version
+	version.Version = "1.2.3"
+	t.Cleanup(func() { version.Version = saved })
 	r := newRig(t)
 	r.publishCF("Skyblock", "first", map[string]string{"mods/create.jar": "c"})
 	r.svc.pass(r.ctx)
@@ -71,7 +75,7 @@ func TestInventoryPushedEachPassWithToken(t *testing.T) {
 	if pc == nil {
 		t.Fatal("this PC did not report to the server")
 	}
-	if pc.PCName != testPCName || pc.AppVersion != AppVersion {
+	if pc.PCName != testPCName || pc.AppVersion != version.Version {
 		t.Errorf("pc = %+v", pc)
 	}
 	if len(pc.Instances) != 1 {
