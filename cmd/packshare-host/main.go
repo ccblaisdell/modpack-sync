@@ -173,6 +173,8 @@ func cmdServe(args []string, stdout io.Writer) error {
 		Report: pool,
 		Log:    slog.New(slog.NewTextHandler(os.Stderr, nil)),
 	}
+	// Load saved events before the loops can record new ones, so IDs continue.
+	agent.OpenEventLog()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go agent.ReportLoop(ctx, time.Minute)

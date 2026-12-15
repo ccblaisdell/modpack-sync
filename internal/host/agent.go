@@ -43,9 +43,10 @@ type Agent struct {
 	lastErr string
 	wg      sync.WaitGroup
 
-	metrics Metrics
-	watch   watch
-	pending *pendingUpdate // a newer version waiting to be applied
+	metrics   Metrics
+	watch     watch
+	eventOnce sync.Once      // loads the saved event feed once; see OpenEventLog
+	pending   *pendingUpdate // a newer version waiting to be applied
 }
 
 // Handler returns the HTTP API:
@@ -82,6 +83,7 @@ type Agent struct {
 //
 // Writes return 202 while the operation runs in the background, or 409 if another is running.
 func (a *Agent) Handler() http.Handler {
+	a.OpenEventLog()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", a.handleStatus)
 	mux.HandleFunc("POST /api/sync", a.write(a.handleSync))
