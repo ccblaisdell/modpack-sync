@@ -202,3 +202,30 @@ func equalInts(a, b []int) bool {
 	}
 	return true
 }
+
+func TestHostActionsAreFedButNotAnnounced(t *testing.T) {
+	r := newRig(t)
+	ah := &alertHost{events: []HostEvent{{ID: 1, Kind: "joined", Text: "Pat joined"}}}
+	hostSrv := httptest.NewServer(ah)
+	t.Cleanup(hostSrv.Close)
+	registerHost(t, r, "mbp2015", hostSrv.URL)
+	r.svc.pollHosts(r.ctx)
+
+	ah.mu.Lock()
+	ah.events = append(ah.events,
+		HostEvent{ID: 2, Kind: "action", Actor: "Kitchen PC", Text: "Kitchen PC started the server"},
+		HostEvent{ID: 3, Kind: "stopped", Text: "The Minecraft server stopped unexpectedly."},
+	)
+	ah.mu.Unlock()
+	r.svc.pollHosts(r.ctx)
+	r.svc.pollHosts(r.ctx)
+
+	if len(r.notes) != 1 || !strings.Contains(r.notes[0], "stopped unexpectedly") {
+		t.Fatalf("notes = %q, want only the stopped notice", r.notes)
+	}
+	st := r.svc.State(r.ctx)
+	feed := st.Hosts[0].Events
+	if len(feed) != 3 || feed[1].Kind != "action" || feed[1].Actor != "Kitchen PC" {
+		t.Errorf("feed = %+v, want the action kept with its actor", feed)
+	}
+}

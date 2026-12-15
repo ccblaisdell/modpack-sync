@@ -85,9 +85,9 @@ func (a *Agent) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", a.handleStatus)
 	mux.HandleFunc("POST /api/sync", a.write(a.handleSync))
-	mux.HandleFunc("POST /api/start", a.write(a.simple("start", a.Host.Start)))
-	mux.HandleFunc("POST /api/stop", a.write(a.simple("stop", a.Host.Stop)))
-	mux.HandleFunc("POST /api/restart", a.write(a.simple("restart", a.restart)))
+	mux.HandleFunc("POST /api/start", a.write(a.simple("start", "started the server", a.Host.Start)))
+	mux.HandleFunc("POST /api/stop", a.write(a.simple("stop", "stopped the server", a.Host.Stop)))
+	mux.HandleFunc("POST /api/restart", a.write(a.simple("restart", "restarted the server", a.restart)))
 	mux.HandleFunc("GET /api/worlds", a.handleWorlds)
 	mux.HandleFunc("PUT /api/worlds/{name}", a.write(a.handleUpload))
 	mux.HandleFunc("POST /api/worlds/{name}/activate", a.write(a.handleActivate))
@@ -97,10 +97,10 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("GET /api/console", a.write(a.handleConsole))
 	mux.HandleFunc("GET /api/players", a.handlePlayers)
 	mux.HandleFunc("POST /api/backups/now", a.write(func(w http.ResponseWriter, r *http.Request) {
-		a.start("backup", func(ctx context.Context) error {
+		a.start("backup", requestActor(r), fixed("backed up the running world", func(ctx context.Context) error {
 			_, err := a.Host.ScheduledBackup(ctx)
 			return err
-		}, w)
+		}), w)
 	}))
 	mux.HandleFunc("POST /api/backups/{name}/restore", a.write(a.handleRestore))
 	mux.HandleFunc("GET /api/crash-reports", a.write(a.handleCrashList))
@@ -199,16 +199,16 @@ func (a *Agent) handleSync(w http.ResponseWriter, r *http.Request) {
 		writeHostError(w, http.StatusBadRequest, "version must not be negative")
 		return
 	}
-	a.start("sync "+req.PackID, func(ctx context.Context) error {
-		_, err := a.Host.Sync(ctx, req.PackID, req.Version)
-		return err
+	a.start("sync "+req.PackID, requestActor(r), func(ctx context.Context) (string, error) {
+		s, err := a.Host.Sync(ctx, req.PackID, req.Version)
+		return syncText(req.PackID, s), err
 	}, w)
 }
 
-// simple wraps a Host method that takes no arguments.
-func (a *Agent) simple(name string, fn func(context.Context) error) http.HandlerFunc {
+// simple wraps a Host method that takes no arguments. text is the event text, after the actor's name.
+func (a *Agent) simple(name, text string, fn func(context.Context) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		a.start(name, fn, w)
+		a.start(name, requestActor(r), fixed(text, fn), w)
 	}
 }
 
@@ -247,8 +247,9 @@ func (a *Agent) finish(op string, err error) {
 	a.ReportNow(context.Background())
 }
 
-// start runs fn in the background if no other operation is running.
-func (a *Agent) start(op string, fn func(context.Context) error, w http.ResponseWriter) {
+// start runs fn in the background if no other operation is running. fn returns
+// the event text for actor, which is recorded when the operation finishes.
+func (a *Agent) start(op, actor string, fn func(context.Context) (string, error), w http.ResponseWriter) {
 	if !a.claim(op) {
 		a.mu.Lock()
 		busy := a.busy
@@ -261,8 +262,9 @@ func (a *Agent) start(op string, fn func(context.Context) error, w http.Response
 		defer a.wg.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), operationTimeout)
 		defer cancel()
-		err := fn(ctx)
+		text, err := fn(ctx)
 		a.watch.noteOp(a.now())
+		a.recordAction(actor, text, err)
 		a.finish(op, err)
 	}()
 	writeHostJSON(w, http.StatusAccepted, map[string]string{"started": op})
@@ -299,6 +301,7 @@ func (a *Agent) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.saveUpload(w, r, name, overwrite)
+	a.recordAction(requestActor(r), "uploaded world "+name, err)
 	a.finish(op, err)
 	if err != nil {
 		status := http.StatusInternalServerError
@@ -349,9 +352,9 @@ func (a *Agent) handleActivate(w http.ResponseWriter, r *http.Request) {
 		writeHostError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	a.start("activate "+name, func(ctx context.Context) error {
+	a.start("activate "+name, requestActor(r), fixed("switched the server to world "+name, func(ctx context.Context) error {
 		return a.Host.Activate(ctx, name)
-	}, w)
+	}), w)
 }
 
 // handleDownload streams a saved world as a zip. Downloading the running world
@@ -505,6 +508,7 @@ func (a *Agent) handleCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := a.Host.Command(r.Context(), req.Command)
+	a.recordAction(requestActor(r), commandText(req.Command), err)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrNotRunning) {
@@ -562,7 +566,9 @@ func (a *Agent) handleExclude(w http.ResponseWriter, r *http.Request) {
 		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
-	if err := a.Host.SetExcluded(req.Path, req.Excluded); err != nil {
+	err := a.Host.SetExcluded(req.Path, req.Excluded)
+	a.recordAction(requestActor(r), excludeText(req.Path, req.Excluded), err)
+	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrNoPack) {
 			status = http.StatusConflict
@@ -592,6 +598,7 @@ func (a *Agent) handleAccessChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := a.Host.ChangeAccess(r.Context(), req.Action, req.Name)
+	a.recordAction(requestActor(r), accessText(req.Action, cleanText(req.Name, maxNameChars)), err)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrNotRunning) {
@@ -633,6 +640,11 @@ func (a *Agent) handleRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	world, err := a.Host.RestoreBackup(name)
+	if err != nil {
+		a.recordAction(requestActor(r), "restored backup "+cleanText(name, maxNameChars), err)
+	} else {
+		a.recordAction(requestActor(r), "restored a backup as world "+cleanText(world, maxNameChars), nil)
+	}
 	a.finish(op, err)
 	if err != nil {
 		status := http.StatusInternalServerError
@@ -716,7 +728,9 @@ func (a *Agent) handlePropertiesPut(w http.ResponseWriter, r *http.Request) {
 		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
-	if err := a.Host.SetProperties(req.Values); err != nil {
+	err := a.Host.SetProperties(req.Values)
+	a.recordAction(requestActor(r), propertiesText(req.Values), err)
+	if err != nil {
 		writeHostError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -738,7 +752,9 @@ func (a *Agent) handleSchedulePut(w http.ResponseWriter, r *http.Request) {
 		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
-	if err := a.Host.SaveSchedule(req); err != nil {
+	err := a.Host.SaveSchedule(req)
+	a.recordAction(requestActor(r), scheduleText(req), err)
+	if err != nil {
 		writeHostError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -767,7 +783,9 @@ func (a *Agent) handleFollowPut(w http.ResponseWriter, r *http.Request) {
 		writeHostError(w, http.StatusConflict, "no pack is running yet")
 		return
 	}
-	if err := a.Host.SetFollow(s.PackID, req.Follow); err != nil {
+	err = a.Host.SetFollow(s.PackID, req.Follow)
+	a.recordAction(requestActor(r), followText(req.Follow), err)
+	if err != nil {
 		writeHostError(w, http.StatusBadRequest, err.Error())
 		return
 	}
