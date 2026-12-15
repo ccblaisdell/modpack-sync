@@ -622,3 +622,58 @@ func (s *Service) HostCrashRead(ctx context.Context, hostID, name string) (strin
 	}
 	return out.Text, nil
 }
+
+// HostPropertySpec is one editable server setting.
+type HostPropertySpec struct {
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Kind    string   `json:"kind"`
+	Choices []string `json:"choices,omitempty"`
+	Min     int      `json:"min,omitempty"`
+	Max     int      `json:"max,omitempty"`
+}
+
+// HostProperties is the editable settings of a host, with their current values.
+type HostProperties struct {
+	Specs  []HostPropertySpec `json:"specs"`
+	Values map[string]string  `json:"values"`
+}
+
+// HostPropertiesGet returns a host's editable settings.
+func (s *Service) HostPropertiesGet(ctx context.Context, hostID string) (HostProperties, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return HostProperties{}, err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/properties", nil, "", false, hostHTTP)
+	if err != nil {
+		return HostProperties{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return HostProperties{}, hostError(rec, resp)
+	}
+	var out HostProperties
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return HostProperties{}, err
+	}
+	return out, nil
+}
+
+// HostPropertiesSet changes a host's editable settings. They apply at the next start.
+func (s *Service) HostPropertiesSet(ctx context.Context, hostID string, values map[string]string) error {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]any{"values": values})
+	resp, err := s.callHost(ctx, rec, http.MethodPut, "/api/properties", bytes.NewReader(body), "application/json", true, hostHTTP)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	return hostError(rec, resp)
+}
