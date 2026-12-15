@@ -1,15 +1,46 @@
 package desktop
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"github.com/ccblaisdell/modpack-sync/internal/icon"
+	"io/fs"
 	"net/http"
+	"path"
 	"strconv"
+	"strings"
 )
 
-//go:embed index.html
-var indexHTML []byte
+// webFiles holds the UI: web/index.html, web/app.css and web/app.js.
+//
+//go:embed web
+var webFiles embed.FS
+
+// staticTypes maps the file extensions /static/ serves to their Content-Type.
+var staticTypes = map[string]string{
+	".css": "text/css; charset=utf-8",
+	".js":  "text/javascript; charset=utf-8",
+}
+
+// indexHTML is the page served at /.
+var indexHTML = mustReadWeb("index.html")
+
+func mustReadWeb(name string) []byte {
+	b, err := fs.ReadFile(webFiles, "web/"+name)
+	if err != nil {
+		panic(err) // embedded at build time, so it cannot be missing
+	}
+	return b
+}
+
+// WebFS returns the UI folder (index.html, app.css, app.js) for the preview tool.
+func WebFS() fs.FS {
+	sub, err := fs.Sub(webFiles, "web")
+	if err != nil {
+		panic(err) // "web" is embedded above, so this cannot fail
+	}
+	return sub
+}
 
 // Addr is where the UI listens. It is loopback only, so only this PC can reach it.
 const Addr = "127.0.0.1:47800"
@@ -44,6 +75,7 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 		h.origins["http://"+host] = true
 	}
 	h.mux.HandleFunc("GET /{$}", h.index)
+	h.mux.HandleFunc("GET /static/{name}", h.static)
 	h.mux.HandleFunc("GET /favicon.png", favicon)
 	h.mux.HandleFunc("GET /api/state", h.state)
 	h.mux.HandleFunc("GET /api/details", h.details)
@@ -102,6 +134,26 @@ func (h *uiHandler) index(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(indexHTML)
+}
+
+// static serves app.css and app.js from web/. Other names, and any name with a
+// path separator or "..", get a 404.
+func (h *uiHandler) static(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	ct, ok := staticTypes[path.Ext(name)]
+	if !ok || strings.ContainsAny(name, `/\`) || strings.Contains(name, "..") {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := fs.ReadFile(webFiles, "web/"+name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(b)
 }
 
 func (h *uiHandler) state(w http.ResponseWriter, r *http.Request) {
