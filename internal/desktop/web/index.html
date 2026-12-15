@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pack Share</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true">PS</span><span>Pack Share</span></div>
+  <span class="conn" id="conn" role="status" aria-live="polite">Connecting…</span>
+  <div class="search">
+    <input type="search" id="q" placeholder="Search packs (press /)" aria-label="Search packs">
+  </div>
+  <button class="secondary" id="check-now" type="button">Check now</button>
+</header>
+
+<main>
+  <div id="banner" class="banner hidden" role="alert"></div>
+
+  <section aria-labelledby="server-title" id="server-section">
+    <div class="sec-head">
+      <div>
+        <div class="sec-title"><h2 class="sec" id="server-title">Minecraft server</h2></div>
+        <p class="lead">Runs one pack at a time for the family. Running a pack replaces the one on the server.</p>
+      </div>
+    </div>
+    <div id="host-list"></div>
+    <p class="empty hidden" id="host-empty"></p>
+    <div class="host-console hidden" id="host-mods">
+      <div class="host-players" id="hm-head"></div>
+      <div class="host-mod-list" id="hm-list"></div>
+      <p class="lead">Untick a mod that does not run on a server (client-only), then apply. Applying restarts the server.</p>
+      <div class="host-cmd"><button type="button" id="hm-apply">Apply and restart the server</button></div>
+    </div>
+    <div class="host-console hidden" id="host-access">
+      <div class="host-players" id="ha-head"></div>
+      <div class="access-grid">
+        <div class="access-col"><h3>Whitelist</h3><div id="ha-whitelist"></div></div>
+        <div class="access-col"><h3>Operators</h3><div id="ha-ops"></div></div>
+        <div class="access-col"><h3>Banned</h3><div id="ha-banned"></div></div>
+      </div>
+      <div class="access-add">
+        <label>Minecraft name <input id="ha-name" type="text" maxlength="16" autocomplete="off"></label>
+        <button type="button" id="ha-add-white">Add to whitelist</button>
+        <button type="button" class="secondary" id="ha-add-op">Make operator</button>
+        <button type="button" class="secondary" id="ha-add-ban">Ban</button>
+      </div>
+    </div>
+    <div class="host-console hidden" id="host-settings">
+      <p class="lead">Changes apply the next time the server starts. Other server settings are left as they are.</p>
+      <div class="settings-grid" id="hs-fields"></div>
+      <div class="host-cmd"><button type="button" id="hs-save">Save settings</button></div>
+      <h3 class="sec" style="margin-top:14px">Daily restart</h3>
+      <p class="lead">The server restarts once a day at this time. If players are online, it waits for them to leave, for up to 2 hours.</p>
+      <div class="settings-grid">
+        <label class="check"><input type="checkbox" id="hsch-on"><span>Restart every day</span></label>
+        <label>Time (24-hour, local) <input type="time" id="hsch-at"></label>
+      </div>
+      <div class="host-cmd"><button type="button" id="hsch-save">Save restart schedule</button></div>
+    </div>
+    <div class="host-console hidden" id="host-crash">
+      <div class="host-players">Crash reports on the server, newest first. Send the text to someone who can read it when the server keeps stopping.</div>
+      <div class="host-mod-list" id="hcr-list"></div>
+      <pre class="host-log" id="hcr-text" hidden></pre>
+    </div>
+    <div class="host-console hidden" id="host-console">
+      <div class="host-search">
+        <input id="hc-search" type="text" maxlength="100" aria-label="Search the log" placeholder="Search the log (press Enter)">
+        <button type="button" class="secondary" id="hc-search-clear">Show all</button>
+      </div>
+      <div class="host-players" id="hc-players"></div>
+      <pre class="host-log" id="hc-log"></pre>
+      <div class="host-cmd">
+        <input id="hc-input" type="text" maxlength="1000" aria-label="Server command" placeholder="Server command, for example: say Dinner in 5 minutes">
+        <button type="button" id="hc-send">Send</button>
+      </div>
+    </div>
+    <div class="host-run hidden" id="host-run">
+      <label>Pack <select id="host-pack"></select></label>
+      <button type="button" id="host-run-btn">Run on the server</button>
+    </div>
+    <div class="host-upload hidden" id="host-upload">
+      <label>Upload a world from this PC <select id="up-instance"></select></label>
+      <label>World <select id="up-world"></select></label>
+      <label>Name on the server <input id="up-name" type="text" maxlength="40"></label>
+      <button type="button" id="up-btn">Upload to the server</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="synced-title">
+    <div class="sec-head">
+      <div>
+        <div class="sec-title"><h2 class="sec" id="synced-title">Synced packs</h2><span class="count" id="synced-count">0</span></div>
+        <p class="lead">Shared by your family. They update on this PC by themselves when Minecraft is closed.</p>
+      </div>
+      <div class="filters">
+        <label>Sort
+          <select id="synced-sort">
+            <option value="name">Name (A–Z)</option>
+            <option value="published">Recently published</option>
+          </select>
+        </label>
+        <label>Launcher
+          <select id="synced-launcher">
+            <option value="all">All</option>
+            <option value="curseforge">CurseForge</option>
+            <option value="modrinth">Modrinth</option>
+          </select>
+        </label>
+        <label>Status
+          <select id="synced-status">
+            <option value="all">All</option>
+            <option value="up-to-date">Up to date</option>
+            <option value="attention">Needs attention</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <p class="empty hidden" id="tiles-empty"></p>
+  </section>
+
+  <section aria-labelledby="other-title">
+    <div class="sec-head">
+      <div>
+        <div class="sec-title"><h2 class="sec" id="other-title">All other packs</h2></div>
+        <p class="lead" id="publish-help">Packs on this PC that are not synced, and packs on your other PCs.</p>
+      </div>
+      <div class="filters">
+        <label>Sort
+          <select id="local-sort">
+            <option value="played">Last played</option>
+            <option value="name">Name (A–Z)</option>
+            <option value="modified">Recently modified</option>
+          </select>
+        </label>
+        <label>Launcher
+          <select id="local-launcher">
+            <option value="all">All</option>
+            <option value="curseforge">CurseForge</option>
+            <option value="modrinth">Modrinth</option>
+          </select>
+        </label>
+        <label>Shared
+          <select id="local-shared">
+            <option value="all">All</option>
+            <option value="shared">Shared</option>
+            <option value="not-shared">Not shared</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <h3 class="sub">This PC</h3>
+    <section class="group" id="group-curseforge">
+      <div class="sec-title" style="margin:0 0 8px"><span class="lbadge curseforge small">CurseForge</span> <span class="count" data-count>0</span></div>
+      <p class="empty hidden" data-empty></p>
+      <div class="list" data-rows></div>
+    </section>
+    <section class="group" id="group-modrinth">
+      <div class="sec-title" style="margin:14px 0 8px"><span class="lbadge modrinth small">Modrinth</span> <span class="count" data-count>0</span></div>
+      <p class="empty hidden" data-empty></p>
+      <div class="list" data-rows></div>
+    </section>
+
+    <h3 class="sub" style="margin-top:28px">On other PCs</h3>
+    <p class="empty hidden" id="remote-empty"></p>
+    <div id="remote-pcs"></div>
+  </section>
+</main>
+
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
+  <form class="sheet-form" id="sheet-form" method="dialog">
+    <h2 id="sheet-title">Pack Share</h2>
+    <p class="sheet-lead" id="sheet-lead"></p>
+    <div class="sheet-fields" id="sheet-fields"></div>
+    <p class="sheet-error hidden" id="sheet-error" role="alert"></p>
+    <div class="sheet-actions">
+      <button type="button" class="ghost" id="sheet-cancel">Cancel</button>
+      <button type="submit" id="sheet-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="scrim" class="scrim hidden"></div>
+<aside id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="d-title" tabindex="-1">
+  <div class="dhead">
+    <h2 id="d-title">Pack details</h2>
+    <button type="button" class="dclose" id="d-close" aria-label="Close details">✕</button>
+  </div>
+  <div id="d-body"></div>
+</aside>
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
