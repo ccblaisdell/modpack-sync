@@ -35,6 +35,21 @@ func TestLoadReadsFileAndFillsGaps(t *testing.T) {
 	}
 }
 
+func TestLoadAcceptsUTF8BOM(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	body := "\xef\xbb\xbf" + `{"server":"http://pack.example.test:8765","publish_token":"abc"}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server != "http://pack.example.test:8765" || cfg.PublishToken != "abc" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+}
+
 func TestLoadOldConfigWithoutFallbacks(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	old := `{"server":"http://pack.example.test:8765","publish_token":"abc","poll_seconds":30}`
