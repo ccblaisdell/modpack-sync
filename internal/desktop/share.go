@@ -11,11 +11,8 @@ import (
 	"github.com/ccblaisdell/modpack-sync/internal/launcher"
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
 	"github.com/ccblaisdell/modpack-sync/internal/modinfo"
+	"github.com/ccblaisdell/modpack-sync/internal/version"
 )
-
-// AppVersion is reported to the server with the PC's inventory. It matches the
-// Pack Share server add-on's release, since both ship from this repository.
-const AppVersion = "0.4.0"
 
 // onlineWithin is how recently a PC must have reported to count as on.
 const onlineWithin = 3 * time.Minute
@@ -142,7 +139,7 @@ func (s *Service) inventory() (client.PCInventory, map[string][]modinfo.Mod) {
 		}
 		out = append(out, pi)
 	}
-	return client.PCInventory{PCName: s.opts.Config.PCName, AppVersion: AppVersion, Instances: out}, lists
+	return client.PCInventory{PCName: s.opts.Config.PCName, AppVersion: version.Version, Instances: out}, lists
 }
 
 // pushInventory sends this PC's instances to the server, so other PCs can see
