@@ -106,6 +106,14 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .filters label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .filters select { width: auto; padding: 6px 30px 6px 10px; border-radius: 10px; font-size: 13px; }
+.host-card { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 10px; }
+.host-title { font-weight: 600; }
+.host-pack { color: var(--ink); font-size: 14px; margin-top: 4px; }
+.host-busy, .host-error { font-size: 13px; margin-top: 4px; color: var(--muted); }
+.host-error { color: var(--bad); }
+.host-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.host-run { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 12px; }
+.host-run select { min-width: 220px; }
 .empty { color: var(--muted); font-size: 14px; padding: 10px 2px; }
 .meta { color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
 
@@ -369,6 +377,21 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
 
 <main>
   <div id="banner" class="banner hidden" role="alert"></div>
+
+  <section aria-labelledby="server-title" id="server-section">
+    <div class="sec-head">
+      <div>
+        <div class="sec-title"><h2 class="sec" id="server-title">Minecraft server</h2></div>
+        <p class="lead">Runs one pack at a time for the family. Running a pack replaces the one on the server.</p>
+      </div>
+    </div>
+    <div id="host-list"></div>
+    <p class="empty hidden" id="host-empty"></p>
+    <div class="host-run hidden" id="host-run">
+      <label>Pack <select id="host-pack"></select></label>
+      <button type="button" id="host-run-btn">Run on the server</button>
+    </div>
+  </section>
 
   <section aria-labelledby="synced-title">
     <div class="sec-head">
@@ -1614,6 +1637,82 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     conn.title = title;
   }
 
+  // ---- Minecraft server panel
+
+  var hostLabels = { start: "Start", stop: "Stop", restart: "Restart" };
+
+  function hostStatus(h) {
+    if (!h.online) return { text: "Offline", cls: "bad" };
+    if (h.state === "running") return { text: "Running", cls: "ok" };
+    if (h.state === "absent") return { text: "Not set up", cls: "warn" };
+    return { text: "Stopped", cls: "warn" };
+  }
+
+  function hostCard(h, canAct) {
+    var st = hostStatus(h);
+    var lines = [
+      el("div", { class: "host-title", text: h.name }),
+      el("span", { class: "conn " + st.cls, text: st.text }),
+      el("div", { class: "host-pack", text: h.pack_name ? (h.pack_name + " · v" + h.version) : "No pack yet" })
+    ];
+    if (h.busy) lines.push(el("div", { class: "host-busy", text: "Working: " + h.busy + "…" }));
+    if (h.last_error) lines.push(el("div", { class: "host-error", text: "Last error: " + h.last_error }));
+    if (!h.online) lines.push(el("div", { class: "host-busy", text: "Last seen " + ago(h.last_seen) }));
+    var btns = ["start", "stop", "restart"].map(function (op) {
+      var b = el("button", { type: "button", class: op === "start" ? "" : "secondary", text: hostLabels[op] });
+      b.disabled = !canAct;
+      b.addEventListener("click", function () { hostAction(h.host_id, op, "", 0); });
+      return b;
+    });
+    return el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
+  }
+
+  function hostAction(hostId, op, packID, version) {
+    var body = { host_id: hostId, op: op };
+    if (packID) { body.pack_id = packID; body.version = version; }
+    return api("/api/host/action", body).then(function () {
+      toast(op === "sync" ? "Starting the pack on the server…" : "Sent " + op + " to the server.");
+      setTimeout(refresh, 1500);
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  function renderServer(state) {
+    var hosts = state.hosts || [];
+    var canAct = !!state.can_publish;
+    var box = $("host-list");
+    box.textContent = "";
+    hosts.forEach(function (h) {
+      box.appendChild(hostCard(h, canAct && h.online && !h.busy));
+    });
+
+    var msg = "";
+    if (!state.server_ok) msg = "Cannot reach the Pack Share server, so the Minecraft server cannot be managed right now.";
+    else if (!hosts.length) msg = "No Minecraft server has reported yet.";
+    var empty = $("host-empty");
+    empty.textContent = msg;
+    empty.classList.toggle("hidden", !msg);
+
+    var sel = $("host-pack");
+    var prev = sel.value;
+    sel.textContent = "";
+    (state.packs || []).forEach(function (p) {
+      sel.appendChild(el("option", { value: p.pack_id + "|" + p.version, text: p.name + " · v" + p.version }));
+    });
+    if (prev) sel.value = prev;
+    var show = canAct && hosts.length > 0 && (state.packs || []).length > 0;
+    $("host-run").classList.toggle("hidden", !show);
+    $("host-run-btn").disabled = !show || hosts.some(function (h) { return !!h.busy; });
+  }
+
+  $("host-run-btn").addEventListener("click", function () {
+    var parts = $("host-pack").value.split("|");
+    var label = $("host-pack").options[$("host-pack").selectedIndex].text;
+    var hosts = (lastState && lastState.hosts) || [];
+    if (!hosts.length) return;
+    if (!window.confirm("Run " + label + " on the server? The server restarts with that pack, and players are disconnected.")) return;
+    hostAction(hosts[0].host_id, "sync", parts[0], parseInt(parts[1], 10) || 0);
+  });
+
   // render redraws from the last state. It reads the sort, filter and search controls, so
   // changing a control or typing needs no request.
   function render() {
@@ -1622,6 +1721,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       renderSynced(lastState);
       renderLocal(lastState);
       renderRemote(lastState);
+      renderServer(lastState);
     });
   }
 
