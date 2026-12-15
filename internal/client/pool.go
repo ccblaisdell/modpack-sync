@@ -87,6 +87,14 @@ func (p *Pool) recheckEvery() time.Duration {
 	return DefaultRecheckEvery
 }
 
+// SetPCName makes every server call carry this PC's name (see PCHeader). Call it
+// before the pool is shared between goroutines.
+func (p *Pool) SetPCName(name string) {
+	for _, c := range p.clients {
+		c.PCName = name
+	}
+}
+
 // Active reports the URL of the server the latest call used, and whether that
 // is a fallback rather than the primary.
 func (p *Pool) Active() (url string, fallback bool) {
@@ -268,6 +276,11 @@ func (p *Pool) PatchRequest(ctx context.Context, id string, rp RequestPatch) (Sh
 // PutHost is Client.PutHost on the chosen server.
 func (p *Pool) PutHost(ctx context.Context, hostID string, rep HostReport) (HostRecord, error) {
 	return call(ctx, p, true, func(c *Client) (HostRecord, error) { return c.PutHost(ctx, hostID, rep) })
+}
+
+// ListActivity is Client.ListActivity on the chosen server.
+func (p *Pool) ListActivity(ctx context.Context, limit int) ([]Activity, error) {
+	return call(ctx, p, true, func(c *Client) ([]Activity, error) { return c.ListActivity(ctx, limit) })
 }
 
 // ListHosts is Client.ListHosts on the chosen server.

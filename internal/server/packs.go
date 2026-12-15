@@ -209,6 +209,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, err)
 		return
 	}
+	s.recordPublished(stored)
 	writeJSON(w, http.StatusCreated, stored)
 	s.notify(summarize(stored))
 }

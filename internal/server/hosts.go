@@ -71,6 +71,12 @@ func (s *Server) handlePutHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := HostRecord{HostID: id, LastSeen: s.now().UTC().Truncate(time.Second), HostReport: rep}
+	s.hostMu.Lock()
+	defer s.hostMu.Unlock()
+	prev, _, err := s.readHost(id)
+	if err != nil {
+		s.log.Warn("activity: previous host record unreadable", "host", id, "err", err)
+	}
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		s.serverError(w, err)
@@ -80,7 +86,24 @@ func (s *Server) handlePutHost(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, err)
 		return
 	}
+	s.recordHostChanges(prev, rec)
 	writeJSON(w, http.StatusOK, rec)
+}
+
+// readHost loads one host's stored record. found is false when the host has not reported.
+func (s *Server) readHost(id string) (HostRecord, bool, error) {
+	var rec HostRecord
+	data, err := os.ReadFile(s.hostPath(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return rec, false, nil
+	}
+	if err != nil {
+		return rec, false, err
+	}
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return rec, false, err
+	}
+	return rec, true, nil
 }
 
 func validateHostReport(rep *HostReport) error {
