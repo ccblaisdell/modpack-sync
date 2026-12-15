@@ -258,6 +258,8 @@ type State struct {
 	PCs []PCView `json:"pcs"`
 	// Requests are recent publish requests, made by or for any PC.
 	Requests []client.ShareRequest `json:"requests"`
+	// Hosts are the Minecraft servers that have reported to the Pack Share server.
+	Hosts []HostView `json:"hosts"`
 }
 
 // LauncherView says whether one launcher is installed on this PC.
@@ -317,6 +319,7 @@ func (s *Service) State(ctx context.Context) State {
 		Local:      []LocalView{},
 		PCs:        []PCView{},
 		Requests:   []client.ShareRequest{},
+		Hosts:      []HostView{},
 	}
 	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -341,6 +344,11 @@ func (s *Service) State(ctx context.Context) State {
 
 	// Without the server there is nothing to show from it, so skip the calls
 	// rather than wait on each one in turn.
+	if st.ServerOK {
+		if hosts, err := s.cli.ListHosts(lctx); err == nil {
+			st.Hosts = hostViews(hosts, time.Now())
+		}
+	}
 	if st.ServerOK {
 		if pcs, err := s.cli.ListPCs(lctx); err == nil {
 			st.PCs = s.pcViews(pcs, latest, time.Now())

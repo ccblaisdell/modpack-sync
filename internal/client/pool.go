@@ -264,3 +264,13 @@ func (p *Pool) ListRequests(ctx context.Context, pcID string) ([]ShareRequest, e
 func (p *Pool) PatchRequest(ctx context.Context, id string, rp RequestPatch) (ShareRequest, error) {
 	return call(ctx, p, true, func(c *Client) (ShareRequest, error) { return c.PatchRequest(ctx, id, rp) })
 }
+
+// PutHost is Client.PutHost on the chosen server.
+func (p *Pool) PutHost(ctx context.Context, hostID string, rep HostReport) (HostRecord, error) {
+	return call(ctx, p, true, func(c *Client) (HostRecord, error) { return c.PutHost(ctx, hostID, rep) })
+}
+
+// ListHosts is Client.ListHosts on the chosen server.
+func (p *Pool) ListHosts(ctx context.Context) ([]HostRecord, error) {
+	return call(ctx, p, true, func(c *Client) ([]HostRecord, error) { return c.ListHosts(ctx) })
+}
