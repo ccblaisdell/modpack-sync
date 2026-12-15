@@ -404,3 +404,60 @@ func (s *Service) HostPlayerList(ctx context.Context, hostID string) (HostPlayer
 	}
 	return out, nil
 }
+
+// HostMod is one mod of a host's running pack.
+type HostMod struct {
+	Path     string `json:"path"`
+	Name     string `json:"name"`
+	Excluded bool   `json:"excluded"`
+}
+
+// HostModList is the mod list of a host's running pack.
+type HostModList struct {
+	PackID  string    `json:"pack_id"`
+	Version int       `json:"version"`
+	Mods    []HostMod `json:"mods"`
+}
+
+// HostMods returns the running pack's mods on a host.
+func (s *Service) HostMods(ctx context.Context, hostID string) (HostModList, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return HostModList{}, err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/mods", nil, "", false, hostHTTP)
+	if err != nil {
+		return HostModList{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return HostModList{}, hostError(rec, resp)
+	}
+	var out HostModList
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return HostModList{}, err
+	}
+	if out.Mods == nil {
+		out.Mods = []HostMod{}
+	}
+	return out, nil
+}
+
+// HostSetExcluded marks one mod as left out of (or back in) the server copy. The
+// change takes effect when the pack is applied.
+func (s *Service) HostSetExcluded(ctx context.Context, hostID, path string, excluded bool) error {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]any{"path": path, "excluded": excluded})
+	resp, err := s.callHost(ctx, rec, http.MethodPost, "/api/mods/exclude", bytes.NewReader(body), "application/json", true, hostHTTP)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	return hostError(rec, resp)
+}

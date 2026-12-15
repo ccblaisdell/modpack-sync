@@ -102,6 +102,10 @@ func (h *Host) Sync(ctx context.Context, packID string, version int) (State, err
 		return State{}, err
 	}
 
+	// The manifest copy lets the Server panel list the pack's mods.
+	if err := h.saveManifest(m); err != nil {
+		return State{}, err
+	}
 	staged, err := Stage(ctx, h.dataDir(), m, h.Source, ex)
 	if err != nil {
 		return State{}, fmt.Errorf("download %s v%d: %w", packID, m.Version, err)
