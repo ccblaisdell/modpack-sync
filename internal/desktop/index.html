@@ -128,6 +128,12 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .host-mod { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
 .host-mod.off { color: var(--muted); }
 .host-mod input { width: auto; margin: 0; }
+.access-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 10px; }
+.access-col h3 { font-size: 14px; margin: 0 0 6px; color: var(--muted); font-weight: 600; }
+.access-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
+.access-row button { padding: 4px 8px; font-size: 12px; }
+.access-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+.access-add input { min-width: 200px; }
 .empty { color: var(--muted); font-size: 14px; padding: 10px 2px; }
 .meta { color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
 
@@ -406,6 +412,20 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       <div class="host-mod-list" id="hm-list"></div>
       <p class="lead">Untick a mod that does not run on a server (client-only), then apply. Applying restarts the server.</p>
       <div class="host-cmd"><button type="button" id="hm-apply">Apply and restart the server</button></div>
+    </div>
+    <div class="host-console hidden" id="host-access">
+      <div class="host-players" id="ha-head"></div>
+      <div class="access-grid">
+        <div class="access-col"><h3>Whitelist</h3><div id="ha-whitelist"></div></div>
+        <div class="access-col"><h3>Operators</h3><div id="ha-ops"></div></div>
+        <div class="access-col"><h3>Banned</h3><div id="ha-banned"></div></div>
+      </div>
+      <div class="access-add">
+        <label>Minecraft name <input id="ha-name" type="text" maxlength="16" autocomplete="off"></label>
+        <button type="button" id="ha-add-white">Add to whitelist</button>
+        <button type="button" class="secondary" id="ha-add-op">Make operator</button>
+        <button type="button" class="secondary" id="ha-add-ban">Ban</button>
+      </div>
     </div>
     <div class="host-console hidden" id="host-console">
       <div class="host-players" id="hc-players"></div>
@@ -1696,7 +1716,11 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     var btns = ["start", "stop", "restart"].map(function (op) {
       var b = el("button", { type: "button", class: op === "start" ? "" : "secondary", text: hostLabels[op] });
       b.disabled = !canAct;
-      b.addEventListener("click", function () { hostAction(h.host_id, op, "", 0); });
+      b.addEventListener("click", function () {
+        if (op === "start") { hostAction(h.host_id, op, "", 0); return; }
+        var q = op === "stop" ? "Stop the server?" : "Restart the server?";
+        confirmWithPlayers(h.host_id, q).then(function (ok) { if (ok) hostAction(h.host_id, op, "", 0); });
+      });
       return b;
     });
     var cache = hostWorldCache[h.host_id];
@@ -1719,9 +1743,28 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       else loadMods(h.host_id);
     });
     btns.push(modsToggle);
+    var accToggle = el("button", { type: "button", class: "secondary", text: accessOpen === h.host_id ? "Hide access" : "Access" });
+    accToggle.addEventListener("click", function () {
+      if (accessOpen === h.host_id) { accessOpen = ""; renderServer(lastState); }
+      else loadAccess(h.host_id);
+    });
+    btns.push(accToggle);
     var card = el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
     if (cache && cache.open) card.appendChild(worldsPanel(h, canAct && !h.busy));
     return card;
+  }
+
+  // confirmWithPlayers asks before an action that restarts or swaps the server,
+  // and says who is online, since they will be disconnected.
+  function confirmWithPlayers(hostId, question) {
+    return api("/api/host/players?host_id=" + encodeURIComponent(hostId)).then(function (p) {
+      if (p.count > 0) {
+        return window.confirm(question + "\n\n" + p.count + (p.count === 1 ? " player is" : " players are") + " online (" + p.players.join(", ") + ") and will be disconnected.");
+      }
+      return window.confirm(question + "\n\nNobody is online right now.");
+    }).catch(function () {
+      return window.confirm(question + "\n\nCould not check who is online.");
+    });
   }
 
   // ---- mods: which mods the server runs. Changes take effect when the pack is applied.
@@ -1788,12 +1831,91 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
   $("hm-apply").addEventListener("click", function () {
     var host = (lastState && lastState.hosts || []).filter(function (h) { return h.host_id === modsOpen; })[0];
     if (!host) return;
-    if (!window.confirm("Apply the mod list and restart the server? Players are disconnected while it restarts.")) return;
-    api("/api/host/action", { host_id: host.host_id, op: "sync", pack_id: host.pack_id, version: host.version }).then(function () {
-      toast("Applying the mod list…");
-      setTimeout(function () { loadMods(host.host_id); }, 4000);
-    }).catch(function (e) { toast(e.message); });
+    confirmWithPlayers(host.host_id, "Apply the mod list and restart the server?").then(function (ok) {
+      if (!ok) return;
+      api("/api/host/action", { host_id: host.host_id, op: "sync", pack_id: host.pack_id, version: host.version }).then(function () {
+        toast("Applying the mod list…");
+        setTimeout(function () { loadMods(host.host_id); }, 4000);
+      }).catch(function (e) { toast(e.message); });
+    });
   });
+
+  // ---- access: whitelist, operators and bans. Changes go through the running server.
+
+  var accessOpen = "";
+  var accessCache = {};   // host_id -> {data} or {error}
+  var accessSig = "";
+
+  function loadAccess(hostId) {
+    accessOpen = hostId;
+    return api("/api/host/access?host_id=" + encodeURIComponent(hostId)).then(function (d) {
+      accessCache[hostId] = { data: d };
+      renderServer(lastState);
+    }).catch(function (e) {
+      accessCache[hostId] = { error: e.message };
+      renderServer(lastState);
+    });
+  }
+
+  function accessChange(action, name) {
+    var hostId = accessOpen;
+    if (!hostId) return;
+    name = (name || "").trim();
+    if (!name) { toast("Type a Minecraft name first."); return; }
+    var words = { whitelist_add: "Add " + name + " to the whitelist?", op: "Make " + name + " an operator? They can run any command.", ban: "Ban " + name + "? They are removed from the server." };
+    var q = words[action];
+    var go = function () {
+      api("/api/host/access", { host_id: hostId, action: action, name: name }).then(function () {
+        if (action === "ban" || action === "op") $("ha-name").value = "";
+        loadAccess(hostId);
+      }).catch(function (e) { toast(e.message); });
+    };
+    if (q) { if (window.confirm(q)) go(); } else { go(); }
+  }
+
+  function accessRow(name, label, action, hostId) {
+    var b = el("button", { type: "button", class: "secondary", text: label });
+    b.addEventListener("click", function () {
+      api("/api/host/access", { host_id: hostId, action: action, name: name }).then(function () { loadAccess(hostId); }).catch(function (e) { toast(e.message); });
+    });
+    return el("div", { class: "access-row" }, [el("span", { text: name }), b]);
+  }
+
+  function renderAccess(state) {
+    var box = $("host-access");
+    var c = accessOpen && accessCache[accessOpen];
+    if (!c) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    var host = (state.hosts || []).filter(function (h) { return h.host_id === accessOpen; })[0];
+    var canAct = !!state.can_publish && !!host && host.online;
+    $("ha-head").textContent = c.error ? "Cannot load access lists: " + c.error : (host ? host.name : "") + " · changes apply to the running server";
+    var sig = JSON.stringify(c.data || {}) + canAct;
+    if (sig !== accessSig && c.data) {
+      accessSig = sig;
+      var fill = function (id, names, label, action) {
+        var list = $(id);
+        list.textContent = "";
+        if (!names.length) { list.appendChild(el("div", { class: "host-busy", text: "None" })); return; }
+        names.forEach(function (n) {
+          var row = accessRow(n, label, action, accessOpen);
+          row.querySelector("button").disabled = !canAct;
+          list.appendChild(row);
+        });
+      };
+      fill("ha-whitelist", c.data.whitelist || [], "Remove", "whitelist_remove");
+      fill("ha-ops", c.data.ops || [], "Remove op", "deop");
+      fill("ha-banned", c.data.banned || [], "Unban", "pardon");
+    }
+    var disabled = !canAct;
+    $("ha-add-white").disabled = disabled;
+    $("ha-add-op").disabled = disabled;
+    $("ha-add-ban").disabled = disabled;
+    $("ha-name").disabled = disabled;
+  }
+
+  $("ha-add-white").addEventListener("click", function () { accessChange("whitelist_add", $("ha-name").value); });
+  $("ha-add-op").addEventListener("click", function () { accessChange("op", $("ha-name").value); });
+  $("ha-add-ban").addEventListener("click", function () { accessChange("ban", $("ha-name").value); });
 
   // ---- console: the server log and commands. Open consoles refresh with the page.
 
@@ -1830,7 +1952,16 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
   function sendCommand(h, cmd) {
     cmd = cmd.trim();
     if (!cmd) return;
-    if (/^stop\b/i.test(cmd) && !window.confirm("Stop the server? Players are disconnected and the server stays down until you start it.")) return;
+    if (/^stop\b/i.test(cmd)) {
+      confirmWithPlayers(h.host_id, "Stop the server? It stays down until you start it again.").then(function (ok) {
+        if (ok) sendCommandNow(h, cmd);
+      });
+      return;
+    }
+    sendCommandNow(h, cmd);
+  }
+
+  function sendCommandNow(h, cmd) {
     consoleDraft[h.host_id] = "";
     $("hc-input").value = "";
     api("/api/host/command", { host_id: h.host_id, command: cmd }).then(function (res) {
@@ -1932,11 +2063,13 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
   }
 
   function activateWorld(h, name) {
-    if (!window.confirm("Switch the server to " + name + "? The server restarts and players are disconnected. The running world is saved first.")) return;
-    api("/api/host/activate", { host_id: h.host_id, world: name }).then(function () {
-      toast("Switching to " + name + "…");
-      setTimeout(function () { loadWorlds(h.host_id); }, 4000);
-    }).catch(function (e) { toast(e.message); });
+    confirmWithPlayers(h.host_id, "Switch the server to " + name + "? The server restarts. The running world is saved first.").then(function (ok) {
+      if (!ok) return;
+      api("/api/host/activate", { host_id: h.host_id, world: name }).then(function () {
+        toast("Switching to " + name + "…");
+        setTimeout(function () { loadWorlds(h.host_id); }, 4000);
+      }).catch(function (e) { toast(e.message); });
+    });
   }
 
   // Upload: a world folder from one of this PC's instances goes to the server.
@@ -2023,6 +2156,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     $("host-run-btn").disabled = !show || hosts.some(function (h) { return !!h.busy; });
     renderConsole(state);
     renderMods(state);
+    renderAccess(state);
     var up = canAct && hosts.length > 0;
     $("host-upload").classList.toggle("hidden", !up);
     if (up) {
@@ -2036,8 +2170,9 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     var label = $("host-pack").options[$("host-pack").selectedIndex].text;
     var hosts = (lastState && lastState.hosts) || [];
     if (!hosts.length) return;
-    if (!window.confirm("Run " + label + " on the server? The server restarts with that pack, and players are disconnected.")) return;
-    hostAction(hosts[0].host_id, "sync", parts[0], parseInt(parts[1], 10) || 0);
+    confirmWithPlayers(hosts[0].host_id, "Run " + label + " on the server? The server restarts with that pack.").then(function (ok) {
+      if (ok) hostAction(hosts[0].host_id, "sync", parts[0], parseInt(parts[1], 10) || 0);
+    });
   });
 
   // render redraws from the last state. It reads the sort, filter and search controls, so

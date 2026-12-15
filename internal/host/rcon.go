@@ -127,6 +127,11 @@ func (h *Host) rconCall(ctx context.Context, command string) (string, error) {
 		return "", ErrNotRunning
 	}
 	defer conn.Close()
+	// Leave Nagle's algorithm on. With it off, the server often dropped the
+	// connection before replying (about 4 in 10 calls on the MBP).
+	if tc, ok := conn.(*net.TCPConn); ok {
+		tc.SetNoDelay(false)
+	}
 	deadline, ok := ctx.Deadline()
 	if !ok {
 		deadline = time.Now().Add(10 * time.Second)
