@@ -59,6 +59,8 @@ type Agent struct {
 //	POST /api/command {command}       run a server console command, returns the reply (token)
 //	GET  /api/console?lines=N         recent server log (token)
 //	GET  /api/players                 players online (open)
+//	GET  /api/mods                    mods of the running pack and whether they are excluded (open)
+//	POST /api/mods/exclude {path, excluded}  change the server copy at the next sync (token)
 //
 // Writes return 202 while the operation runs in the background, or 409 if another is running.
 func (a *Agent) Handler() http.Handler {
@@ -76,6 +78,8 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /api/command", a.write(a.handleCommand))
 	mux.HandleFunc("GET /api/console", a.write(a.handleConsole))
 	mux.HandleFunc("GET /api/players", a.handlePlayers)
+	mux.HandleFunc("GET /api/mods", a.handleMods)
+	mux.HandleFunc("POST /api/mods/exclude", a.write(a.handleExclude))
 	return mux
 }
 
@@ -466,4 +470,33 @@ func (a *Agent) handlePlayers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeHostJSON(w, http.StatusOK, map[string]any{"count": len(names), "players": names})
+}
+
+func (a *Agent) handleMods(w http.ResponseWriter, r *http.Request) {
+	s, mods, err := a.Host.ListMods()
+	if err != nil {
+		writeHostError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]any{"pack_id": s.PackID, "version": s.Version, "mods": mods})
+}
+
+func (a *Agent) handleExclude(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path     string `json:"path"`
+		Excluded bool   `json:"excluded"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	if err := a.Host.SetExcluded(req.Path, req.Excluded); err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrNoPack) {
+			status = http.StatusConflict
+		}
+		writeHostError(w, status, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

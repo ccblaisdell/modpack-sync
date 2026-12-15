@@ -61,6 +61,8 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("POST /api/host/command", h.guard(h.hostCommand))
 	h.mux.HandleFunc("GET /api/host/console", h.hostConsole)
 	h.mux.HandleFunc("GET /api/host/players", h.hostPlayers)
+	h.mux.HandleFunc("GET /api/host/mods", h.hostMods)
+	h.mux.HandleFunc("POST /api/host/mods/exclude", h.guard(h.hostSetExcluded))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.hosts[r.Host] {
 			http.Error(w, "unknown host", http.StatusForbidden)
@@ -250,6 +252,31 @@ func (h *uiHandler) hostPlayers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *uiHandler) hostMods(w http.ResponseWriter, r *http.Request) {
+	res, err := h.svc.HostMods(r.Context(), r.URL.Query().Get("host_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *uiHandler) hostSetExcluded(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostID   string `json:"host_id"`
+		Path     string `json:"path"`
+		Excluded bool   `json:"excluded"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.HostSetExcluded(r.Context(), req.HostID, req.Path, req.Excluded); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (h *uiHandler) localWorlds(w http.ResponseWriter, r *http.Request) {

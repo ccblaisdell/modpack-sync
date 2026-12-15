@@ -124,6 +124,10 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .host-log { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 260px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); white-space: pre-wrap; word-break: break-word; margin: 0 0 8px; }
 .host-cmd { display: flex; gap: 8px; }
 .host-cmd input { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.host-mod-list { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
+.host-mod { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
+.host-mod.off { color: var(--muted); }
+.host-mod input { width: auto; margin: 0; }
 .empty { color: var(--muted); font-size: 14px; padding: 10px 2px; }
 .meta { color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
 
@@ -397,6 +401,12 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     </div>
     <div id="host-list"></div>
     <p class="empty hidden" id="host-empty"></p>
+    <div class="host-console hidden" id="host-mods">
+      <div class="host-players" id="hm-head"></div>
+      <div class="host-mod-list" id="hm-list"></div>
+      <p class="lead">Untick a mod that does not run on a server (client-only), then apply. Applying restarts the server.</p>
+      <div class="host-cmd"><button type="button" id="hm-apply">Apply and restart the server</button></div>
+    </div>
     <div class="host-console hidden" id="host-console">
       <div class="host-players" id="hc-players"></div>
       <pre class="host-log" id="hc-log"></pre>
@@ -1703,10 +1713,87 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       else loadConsole(h.host_id);
     });
     btns.push(conToggle);
+    var modsToggle = el("button", { type: "button", class: "secondary", text: modsOpen === h.host_id ? "Hide mods" : "Mods" });
+    modsToggle.addEventListener("click", function () {
+      if (modsOpen === h.host_id) { modsOpen = ""; renderServer(lastState); }
+      else loadMods(h.host_id);
+    });
+    btns.push(modsToggle);
     var card = el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
     if (cache && cache.open) card.appendChild(worldsPanel(h, canAct && !h.busy));
     return card;
   }
+
+  // ---- mods: which mods the server runs. Changes take effect when the pack is applied.
+
+  var modsOpen = "";    // host_id whose mod list is open
+  var modsCache = {};   // host_id -> {data} or {error}
+  var modsSig = "";     // last rendered list, so the periodic refresh does not rebuild it
+
+  function loadMods(hostId) {
+    modsOpen = hostId;
+    return api("/api/host/mods?host_id=" + encodeURIComponent(hostId)).then(function (d) {
+      modsCache[hostId] = { data: d };
+      renderServer(lastState);
+    }).catch(function (e) {
+      modsCache[hostId] = { error: e.message };
+      renderServer(lastState);
+    });
+  }
+
+  function setExcluded(hostId, path, excluded) {
+    return api("/api/host/mods/exclude", { host_id: hostId, path: path, excluded: excluded }).then(function () {
+      return loadMods(hostId);
+    }).catch(function (e) {
+      toast(e.message);
+      return loadMods(hostId);
+    });
+  }
+
+  function renderMods(state) {
+    var box = $("host-mods");
+    var c = modsOpen && modsCache[modsOpen];
+    if (!c) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    var canAct = !!state.can_publish;
+    var host = (state.hosts || []).filter(function (h) { return h.host_id === modsOpen; })[0];
+    var head = $("hm-head");
+    var list = $("hm-list");
+    if (c.error) {
+      head.textContent = "Cannot load mods: " + c.error;
+      list.textContent = "";
+      modsSig = "";
+      $("hm-apply").disabled = true;
+      return;
+    }
+    var d = c.data;
+    head.textContent = d.pack_id ? (host ? host.pack_name : "Pack") + " · v" + d.version + " · " + d.mods.length + " mods" : "No pack running yet.";
+    var sig = JSON.stringify(d.mods) + canAct;
+    if (sig !== modsSig) {
+      modsSig = sig;
+      list.textContent = "";
+      d.mods.forEach(function (m) {
+        var cb = el("input", { type: "checkbox", "aria-label": m.name });
+        cb.checked = !m.excluded;
+        cb.disabled = !canAct || !(host && host.online);
+        cb.addEventListener("change", function () { setExcluded(modsOpen, m.path, !cb.checked); });
+        list.appendChild(el("label", { class: "host-mod" + (m.excluded ? " off" : "") }, [cb, el("span", { text: m.name })]));
+      });
+      if (!d.mods.length) list.textContent = "No mods in this pack.";
+    }
+    var apply = $("hm-apply");
+    apply.disabled = !canAct || !host || !host.online || !d.pack_id;
+  }
+
+  $("hm-apply").addEventListener("click", function () {
+    var host = (lastState && lastState.hosts || []).filter(function (h) { return h.host_id === modsOpen; })[0];
+    if (!host) return;
+    if (!window.confirm("Apply the mod list and restart the server? Players are disconnected while it restarts.")) return;
+    api("/api/host/action", { host_id: host.host_id, op: "sync", pack_id: host.pack_id, version: host.version }).then(function () {
+      toast("Applying the mod list…");
+      setTimeout(function () { loadMods(host.host_id); }, 4000);
+    }).catch(function (e) { toast(e.message); });
+  });
 
   // ---- console: the server log and commands. Open consoles refresh with the page.
 
@@ -1935,6 +2022,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     $("host-run").classList.toggle("hidden", !show);
     $("host-run-btn").disabled = !show || hosts.some(function (h) { return !!h.busy; });
     renderConsole(state);
+    renderMods(state);
     var up = canAct && hosts.length > 0;
     $("host-upload").classList.toggle("hidden", !up);
     if (up) {
