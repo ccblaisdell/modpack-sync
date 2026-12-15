@@ -1,4 +1,4 @@
-.PHONY: build test vet addon-bundle dist release
+.PHONY: build test vet addon-bundle dist release host
 
 build:
 	CGO_ENABLED=0 go build -o bin/packshare-server ./cmd/packshare-server
@@ -8,6 +8,11 @@ test:
 
 vet:
 	go vet ./...
+
+# Linux amd64 build of the Minecraft host agent for the MBP (mbp2015).
+host:
+	mkdir -p dist
+	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/packshare-host-linux-amd64 ./cmd/packshare-host
 
 # Copies the Go source into the add-on folder so the folder is self-contained
 # and can be copied to the Pi's /addons as-is.

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -118,6 +119,21 @@ func (c *Client) ListPacks(ctx context.Context) ([]PackSummary, error) {
 // LatestManifest returns the newest manifest of a pack.
 func (c *Client) LatestManifest(ctx context.Context, packID string) (manifest.Manifest, error) {
 	resp, err := c.do(ctx, http.MethodGet, "/api/packs/"+url.PathEscape(packID)+"/versions/latest", nil, 0, "")
+	if err != nil {
+		return manifest.Manifest{}, err
+	}
+	defer resp.Body.Close()
+	if err := checkStatus(resp, http.StatusOK); err != nil {
+		return manifest.Manifest{}, err
+	}
+	var m manifest.Manifest
+	return m, json.NewDecoder(resp.Body).Decode(&m)
+}
+
+// Manifest returns one version of a pack.
+func (c *Client) Manifest(ctx context.Context, packID string, version int) (manifest.Manifest, error) {
+	path := "/api/packs/" + url.PathEscape(packID) + "/versions/" + strconv.Itoa(version)
+	resp, err := c.do(ctx, http.MethodGet, path, nil, 0, "")
 	if err != nil {
 		return manifest.Manifest{}, err
 	}
