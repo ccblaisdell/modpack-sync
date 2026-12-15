@@ -79,6 +79,9 @@ func RenderCompose(cfg Config, env map[string]string) string {
 	fmt.Fprintf(&b, "    image: itzg/minecraft-server:%s\n", JavaImageTag(env["VERSION"]))
 	fmt.Fprintf(&b, "    container_name: %s\n", cfg.ContainerName)
 	b.WriteString("    restart: unless-stopped\n")
+	// A modded world can take longer than Docker's default 10 seconds to save on stop.
+	// The default kill would cut the save off and risk corrupting the world.
+	b.WriteString("    stop_grace_period: 2m\n")
 	b.WriteString("    stdin_open: true\n")
 	b.WriteString("    tty: true\n")
 	b.WriteString("    ports:\n")

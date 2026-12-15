@@ -385,3 +385,10 @@ func TestRenderComposeSortsEnvironment(t *testing.T) {
 		t.Errorf("environment keys not sorted:\n%s", out)
 	}
 }
+
+func TestRenderComposeStopGracePeriod(t *testing.T) {
+	out := RenderCompose(DefaultConfig("/x"), map[string]string{"VERSION": "1.21.1", "TYPE": "NEOFORGE", "EULA": "TRUE"})
+	if !strings.Contains(out, "stop_grace_period: 2m") {
+		t.Errorf("compose output missing stop_grace_period: 2m:\n%s", out)
+	}
+}
