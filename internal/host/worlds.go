@@ -402,8 +402,17 @@ func (h *Host) commitRunning(ctx context.Context, s State) error {
 	if err := SaveState(h.stateFile(), s); err != nil {
 		return err
 	}
+	if err := h.clearPauseMarker(); err != nil {
+		return err
+	}
 	_, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "compose", "-f", h.composeFile(), "up", "-d")
 	return err
+}
+
+// clearPauseMarker removes the auto-pause marker. A server that is starting cannot
+// be paused, so a marker left by an earlier stop must not make the new server look asleep.
+func (h *Host) clearPauseMarker() error {
+	return removeIfExists(filepath.Join(h.dataDir(), ".paused"))
 }
 
 func (h *Host) stopServer(ctx context.Context) error {
@@ -413,6 +422,9 @@ func (h *Host) stopServer(ctx context.Context) error {
 	// A paused server ignores the stop signal until it runs again, so wake it first.
 	if h.Paused() {
 		h.Runner.Run(ctx, h.Cfg.Root, "docker", "exec", h.Cfg.ContainerName, "pkill", "-CONT", "java")
+		if err := h.clearPauseMarker(); err != nil {
+			return err
+		}
 	}
 	_, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "compose", "-f", h.composeFile(), "stop")
 	return err
