@@ -354,20 +354,43 @@ func (a *Agent) handleActivate(w http.ResponseWriter, r *http.Request) {
 	}, w)
 }
 
-// handleDownload streams a saved world as a zip. Errors that come before any
-// bytes are sent get a proper status code.
+// handleDownload streams a saved world as a zip. Downloading the running world
+// saves its live files first, so it takes the operation slot for the download.
+// Errors that come before any bytes are sent get a proper status code.
 func (a *Agent) handleDownload(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if err := ValidWorldName(name); err != nil {
 		writeHostError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s, err := LoadState(a.Host.stateFile())
+	if err != nil {
+		writeHostError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if name != activeLevel(s) {
+		a.sendDownload(w, r, name)
+		return
+	}
+	op := "download " + name
+	if !a.claim(op) {
+		a.mu.Lock()
+		busy := a.busy
+		a.mu.Unlock()
+		writeHostError(w, http.StatusConflict, "busy: "+busy)
+		return
+	}
+	a.finish(op, a.sendDownload(w, r, name))
+}
+
+// sendDownload writes the zip for name to w and returns the download's error.
+func (a *Agent) sendDownload(w http.ResponseWriter, r *http.Request, name string) error {
 	cw := &countingWriter{w: w}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.zip"`)
-	err := a.Host.DownloadWorld(name, cw)
+	err := a.Host.DownloadWorld(r.Context(), name, cw)
 	if err == nil {
-		return
+		return nil
 	}
 	if cw.n == 0 {
 		status := http.StatusInternalServerError
@@ -375,9 +398,10 @@ func (a *Agent) handleDownload(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusNotFound
 		}
 		writeHostError(w, status, err.Error())
-		return
+		return err
 	}
 	a.logger().Error("download interrupted", "world", name, "err", err)
+	return err
 }
 
 type countingWriter struct {
