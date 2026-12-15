@@ -24,6 +24,17 @@ func (h *Host) manifestFile(pack string, version int) string {
 	return filepath.Join(h.Cfg.Root, "manifests", fmt.Sprintf("%s-%d.json", pack, version))
 }
 
+// loadManifest reads the saved copy of a manifest written by saveManifest.
+func (h *Host) loadManifest(pack string, version int) (manifest.Manifest, error) {
+	var m manifest.Manifest
+	b, err := os.ReadFile(h.manifestFile(pack, version))
+	if err != nil {
+		return m, err
+	}
+	err = json.Unmarshal(b, &m)
+	return m, err
+}
+
 // saveManifest keeps a copy of the synced manifest, for listing mods later.
 func (h *Host) saveManifest(m manifest.Manifest) error {
 	b, err := json.Marshal(m)
