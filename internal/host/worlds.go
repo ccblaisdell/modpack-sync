@@ -272,9 +272,8 @@ func (h *Host) retire(s State) error {
 	if err := h.backupWorld(live, s.PackID, kindBeforeSwap, level); err != nil {
 		return err
 	}
-	if err := h.pruneBackups(s.PackID); err != nil {
-		return err
-	}
+	// Best effort: a failed prune only leaves extra backups, and the switch goes ahead.
+	_ = h.pruneBackups(s.PackID)
 	return os.RemoveAll(live)
 }
 

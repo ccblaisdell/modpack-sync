@@ -175,6 +175,63 @@ func TestPruneBeforeSwapByAgeAndCount(t *testing.T) {
 	}
 }
 
+// lockBackupDir makes the backups folder read-only for the rest of the test. A file
+// that already exists there can still be written, but none can be removed.
+func lockBackupDir(t *testing.T, h *Host) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	dir := h.backupsDir()
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+}
+
+// A backup over a read-only folder rewrites its own file, so the prune that
+// follows cannot delete the old ones. The backup must still succeed.
+func TestPruneFailureDoesNotFailScheduledBackup(t *testing.T) {
+	h, _ := backupHost(t)
+	now := h.now()
+	// The file the backup will write, then 15 older ones: the last two are beyond the keep count.
+	writeBackupAt(t, h, now, "xgcqe8qo", kindScheduled)
+	for i := 1; i < 16; i++ {
+		writeBackupAt(t, h, now.Add(-time.Duration(i)*time.Hour), "xgcqe8qo", kindScheduled)
+	}
+	lockBackupDir(t, h)
+	name, err := h.ScheduledBackup(context.Background())
+	if err != nil {
+		t.Fatalf("prune failure failed the backup: %v", err)
+	}
+	if !exists(filepath.Join(h.backupsDir(), name)) {
+		t.Error("backup not written")
+	}
+}
+
+func TestPruneFailureDoesNotFailSwitch(t *testing.T) {
+	h, root := backupHost(t)
+	s, err := LoadState(h.stateFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := h.now()
+	old := now.Add(-40 * 24 * time.Hour)
+	// The file the swap will write, then six old before-swap backups. The last two
+	// are past the keep count and too old, so their deletion fails.
+	writeBackupAt(t, h, now, "xgcqe8qo", kindBeforeSwap)
+	for i := 0; i < 6; i++ {
+		writeBackupAt(t, h, old.Add(-time.Duration(i)*time.Hour), "xgcqe8qo", kindBeforeSwap)
+	}
+	lockBackupDir(t, h)
+	if err := h.retire(s); err != nil {
+		t.Fatalf("prune failure failed the switch: %v", err)
+	}
+	if exists(filepath.Join(root, "data", "world")) {
+		t.Error("running world still in data after retire")
+	}
+}
+
 func TestRestoreOldStyleArchive(t *testing.T) {
 	h, root := backupHost(t)
 	dir := filepath.Join(root, "backups")

@@ -152,9 +152,8 @@ func (h *Host) ScheduledBackup(ctx context.Context) (string, error) {
 	if err := h.backupWorld(live, s.PackID, kindScheduled, level); err != nil {
 		return "", err
 	}
-	if err := h.pruneBackups(s.PackID); err != nil {
-		return "", err
-	}
+	// Best effort: a failed prune only leaves extra backups, and the backup stands.
+	_ = h.pruneBackups(s.PackID)
 	if nb, ok := h.newestScheduled(s.PackID); ok {
 		return nb.Name, nil
 	}
