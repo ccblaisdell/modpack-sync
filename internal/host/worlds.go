@@ -369,6 +369,10 @@ func (h *Host) commitRunning(ctx context.Context, s State) error {
 		env[k] = v
 	}
 	env["LEVEL"] = activeLevel(s)
+	// The compose file bind-mounts the password, so it must exist before docker starts.
+	if err := h.ensureRCONPassword(); err != nil {
+		return err
+	}
 	if err := os.WriteFile(h.composeFile(), []byte(RenderCompose(h.Cfg, env)), 0o644); err != nil {
 		return err
 	}

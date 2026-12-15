@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/ccblaisdell/modpack-sync/internal/icon"
 	"net/http"
+	"strconv"
 )
 
 //go:embed index.html
@@ -57,6 +58,9 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("POST /api/host/activate", h.guard(h.hostActivate))
 	h.mux.HandleFunc("POST /api/host/upload", h.guard(h.hostUpload))
 	h.mux.HandleFunc("GET /api/local-worlds", h.localWorlds)
+	h.mux.HandleFunc("POST /api/host/command", h.guard(h.hostCommand))
+	h.mux.HandleFunc("GET /api/host/console", h.hostConsole)
+	h.mux.HandleFunc("GET /api/host/players", h.hostPlayers)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.hosts[r.Host] {
 			http.Error(w, "unknown host", http.StatusForbidden)
@@ -208,6 +212,44 @@ func (h *uiHandler) hostUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) hostCommand(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostID  string `json:"host_id"`
+		Command string `json:"command"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	out, err := h.svc.HostCommand(r.Context(), req.HostID, req.Command)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"output": out})
+}
+
+func (h *uiHandler) hostConsole(w http.ResponseWriter, r *http.Request) {
+	lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))
+	if lines <= 0 {
+		lines = 200
+	}
+	text, err := h.svc.HostConsole(r.Context(), r.URL.Query().Get("host_id"), lines)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"text": text})
+}
+
+func (h *uiHandler) hostPlayers(w http.ResponseWriter, r *http.Request) {
+	res, err := h.svc.HostPlayerList(r.Context(), r.URL.Query().Get("host_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (h *uiHandler) localWorlds(w http.ResponseWriter, r *http.Request) {

@@ -26,6 +26,8 @@ type Config struct {
 	ContainerName string
 	Memory        string
 	Port          int
+	// RCONPort is the server's RCON port, on localhost only.
+	RCONPort int
 }
 
 // DefaultConfig is the layout used on the MBP.
@@ -35,6 +37,7 @@ func DefaultConfig(root string) Config {
 		ContainerName: "packshare-mc",
 		Memory:        "6G",
 		Port:          25565,
+		RCONPort:      RCONPort,
 	}
 }
 
@@ -114,6 +117,9 @@ func (h *Host) Sync(ctx context.Context, packID string, version int) (State, err
 			staged.Discard()
 			return State{}, fmt.Errorf("save current world: %w", err)
 		}
+	} else if err := h.saveActive(prev); err != nil {
+		staged.Discard()
+		return State{}, fmt.Errorf("save current world: %w", err)
 	}
 	if err := staged.Commit(h.dataDir()); err != nil {
 		return State{}, fmt.Errorf("swap files: %w", err)

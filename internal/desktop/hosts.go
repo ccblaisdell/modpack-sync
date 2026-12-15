@@ -327,3 +327,80 @@ func zipWorldTo(w io.Writer, src, prefix string) error {
 	}
 	return err
 }
+
+// HostPlayers is who is online on a host.
+type HostPlayers struct {
+	Count   int      `json:"count"`
+	Players []string `json:"players"`
+}
+
+// HostCommand runs one server console command on a host and returns the reply.
+func (s *Service) HostCommand(ctx context.Context, hostID, command string) (string, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return "", err
+	}
+	body, _ := json.Marshal(map[string]string{"command": command})
+	resp, err := s.callHost(ctx, rec, http.MethodPost, "/api/command", bytes.NewReader(body), "application/json", true, hostHTTP)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", hostError(rec, resp)
+	}
+	var out struct {
+		Output string `json:"output"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	return out.Output, nil
+}
+
+// HostConsole returns the last lines of a host's server log.
+func (s *Service) HostConsole(ctx context.Context, hostID string, lines int) (string, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return "", err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, fmt.Sprintf("/api/console?lines=%d", lines), nil, "", true, hostHTTP)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", hostError(rec, resp)
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", err
+	}
+	return out.Text, nil
+}
+
+// HostPlayerList returns who is online on a host.
+func (s *Service) HostPlayerList(ctx context.Context, hostID string) (HostPlayers, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return HostPlayers{}, err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/players", nil, "", false, hostHTTP)
+	if err != nil {
+		return HostPlayers{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return HostPlayers{}, hostError(rec, resp)
+	}
+	var out HostPlayers
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return HostPlayers{}, err
+	}
+	if out.Players == nil {
+		out.Players = []string{}
+	}
+	return out, nil
+}
