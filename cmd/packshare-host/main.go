@@ -9,8 +9,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/ccblaisdell/modpack-sync/internal/client"
 	"github.com/ccblaisdell/modpack-sync/internal/host"
@@ -28,8 +34,10 @@ const usage = `usage:
   packshare-host start [--root DIR]
   packshare-host stop [--root DIR]
   packshare-host status [--root DIR]
+  packshare-host serve --url http://HOST:8766 [--addr :8766] [--name "Minecraft (MBP)"] [--host-id mbp2015] [--server URL[,URL...]] [--root DIR] [--token-file FILE]
 
 --server defaults to $PACKSHARE_SERVER. --root defaults to /srv/packshare-host.
+serve needs a publish token: $PACKSHARE_PUBLISH_TOKEN, or the first line of --token-file (default <root>/token).
 Client-only files go in <root>/excludes/<pack_id>.json as {"paths": ["mods/x-*.jar"]}.
 `
 
@@ -47,6 +55,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdSync(rest, stdout)
 	case "start", "stop", "status":
 		return cmdSimple(cmd, rest, stdout)
+	case "serve":
+		return cmdServe(rest, stdout)
 	default:
 		fmt.Fprint(stderr, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -69,15 +79,9 @@ func newHost(c commonFlags, servers string) *host.Host {
 	cfg := host.DefaultConfig(c.root)
 	cfg.Memory = c.memory
 	cfg.Port = c.port
-	var urls []string
-	for _, s := range strings.Split(servers, ",") {
-		if s = strings.TrimSpace(s); s != "" {
-			urls = append(urls, s)
-		}
-	}
 	return &host.Host{
 		Cfg:    cfg,
-		Source: client.NewPool(urls, ""),
+		Source: client.NewPool(splitURLs(servers), ""),
 		Runner: host.ExecRunner{},
 	}
 }
@@ -129,4 +133,85 @@ func cmdSimple(cmd string, args []string, stdout io.Writer) error {
 		}
 		return json.NewEncoder(stdout).Encode(st)
 	}
+}
+
+func cmdServe(args []string, stdout io.Writer) error {
+	var c commonFlags
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	addCommon(fs, &c)
+	addr := fs.String("addr", ":8766", "address to listen on")
+	url := fs.String("url", "", "address PC apps use to reach this host, for example http://100.109.253.87:8766 (required)")
+	name := fs.String("name", "Minecraft host", "name shown in the Pack Share app")
+	hostID := fs.String("host-id", "mbp2015", "ID on the Pack Share server")
+	servers := fs.String("server", os.Getenv("PACKSHARE_SERVER"), "Pack Share server URL, comma-separated for fallbacks")
+	tokenFile := fs.String("token-file", "", "file holding the publish token (default <root>/token)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *url == "" {
+		return errors.New("serve needs --url")
+	}
+	if *servers == "" {
+		return errors.New("serve needs --server or $PACKSHARE_SERVER")
+	}
+	token, err := loadToken(*tokenFile, c.root)
+	if err != nil {
+		return err
+	}
+	h := newHost(c, *servers)
+	pool := client.NewPool(splitURLs(*servers), token)
+	agent := &host.Agent{
+		Host:   h,
+		HostID: *hostID,
+		Name:   *name,
+		URL:    *url,
+		Token:  token,
+		Report: pool,
+		Log:    slog.New(slog.NewTextHandler(os.Stderr, nil)),
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	go agent.ReportLoop(ctx, time.Minute)
+
+	srv := &http.Server{Addr: *addr, Handler: agent.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		srv.Close()
+	}()
+	fmt.Fprintf(stdout, "packshare-host serving %s as %s\n", *addr, *hostID)
+	err = srv.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		agent.Wait()
+		return nil
+	}
+	return err
+}
+
+// loadToken reads the publish token from $PACKSHARE_PUBLISH_TOKEN or a file.
+func loadToken(file, root string) (string, error) {
+	if t := strings.TrimSpace(os.Getenv("PACKSHARE_PUBLISH_TOKEN")); t != "" {
+		return t, nil
+	}
+	if file == "" {
+		file = filepath.Join(root, "token")
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", fmt.Errorf("no publish token: set PACKSHARE_PUBLISH_TOKEN or create %s", file)
+	}
+	t := strings.TrimSpace(string(b))
+	if t == "" {
+		return "", fmt.Errorf("%s is empty", file)
+	}
+	return t, nil
+}
+
+func splitURLs(s string) []string {
+	var urls []string
+	for _, u := range strings.Split(s, ",") {
+		if u = strings.TrimSpace(u); u != "" {
+			urls = append(urls, u)
+		}
+	}
+	return urls
 }
