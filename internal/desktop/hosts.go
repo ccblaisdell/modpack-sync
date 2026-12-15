@@ -76,11 +76,12 @@ type HostWorld struct {
 	Active   bool      `json:"active"`
 }
 
-// HostWorlds is a host's saved worlds.
+// HostWorlds is a host's saved worlds and its backup archives.
 type HostWorlds struct {
-	PackID string      `json:"pack_id"`
-	Active string      `json:"active"`
-	Worlds []HostWorld `json:"worlds"`
+	PackID  string      `json:"pack_id"`
+	Active  string      `json:"active"`
+	Worlds  []HostWorld `json:"worlds"`
+	Backups []HostWorld `json:"backups"`
 }
 
 // hostTarget finds an online host that the Pack Share server lists. The UI names
@@ -216,7 +217,62 @@ func (s *Service) HostWorldList(ctx context.Context, hostID string) (HostWorlds,
 	if out.Worlds == nil {
 		out.Worlds = []HostWorld{}
 	}
+	out.Backups = s.hostBackups(ctx, rec)
 	return out, nil
+}
+
+// hostBackups lists a host's backup archives. A failure just gives an empty list.
+func (s *Service) hostBackups(ctx context.Context, rec client.HostRecord) []HostWorld {
+	out := []HostWorld{}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/backups", nil, "", false, hostHTTP)
+	if err != nil {
+		return out
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		var list []struct {
+			Name     string    `json:"name"`
+			Size     int64     `json:"size_bytes"`
+			Modified time.Time `json:"modified"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&list) == nil {
+			for _, b := range list {
+				out = append(out, HostWorld{Name: b.Name, Size: b.Size, Modified: b.Modified})
+			}
+		}
+	}
+	return out
+}
+
+// HostBackupNow starts a backup of the running world on a host.
+func (s *Service) HostBackupNow(ctx context.Context, hostID string) error {
+	return s.hostPost(ctx, hostID, "/api/backups/now", nil, http.StatusAccepted)
+}
+
+// HostRestoreBackup unpacks a backup on a host as a new saved world.
+func (s *Service) HostRestoreBackup(ctx context.Context, hostID, name string) error {
+	return s.hostPost(ctx, hostID, "/api/backups/"+url.PathEscape(name)+"/restore", nil, http.StatusCreated)
+}
+
+// hostPost sends an authorized POST to a host and expects one status.
+func (s *Service) hostPost(ctx context.Context, hostID, path string, body []byte, want int) error {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodPost, path, rd, "application/json", true, hostHTTP)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == want {
+		return nil
+	}
+	return hostError(rec, resp)
 }
 
 // LocalWorlds lists the worlds in an instance's saves folder: folders with a level.dat.

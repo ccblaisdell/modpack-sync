@@ -65,6 +65,8 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("POST /api/host/mods/exclude", h.guard(h.hostSetExcluded))
 	h.mux.HandleFunc("GET /api/host/access", h.hostAccess)
 	h.mux.HandleFunc("POST /api/host/access", h.guard(h.hostAccessChange))
+	h.mux.HandleFunc("POST /api/host/backup", h.guard(h.hostBackup))
+	h.mux.HandleFunc("POST /api/host/restore", h.guard(h.hostRestore))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.hosts[r.Host] {
 			http.Error(w, "unknown host", http.StatusForbidden)
@@ -304,6 +306,35 @@ func (h *uiHandler) hostAccessChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) hostBackup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostID string `json:"host_id"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.HostBackupNow(r.Context(), req.HostID); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) hostRestore(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostID string `json:"host_id"`
+		Name   string `json:"name"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.HostRestoreBackup(r.Context(), req.HostID, req.Name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
 }
 
 func (h *uiHandler) localWorlds(w http.ResponseWriter, r *http.Request) {
