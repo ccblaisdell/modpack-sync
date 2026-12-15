@@ -34,8 +34,9 @@ type Metrics struct {
 // failure does not hide the rest.
 func (h *Host) CollectMetrics(ctx context.Context) Metrics {
 	m := Metrics{At: h.now(), Container: "absent", Paused: h.Paused()}
-	if st, err := LoadState(h.stateFile()); err == nil && st.PackID != "" {
-		m.FollowUpdates = h.FollowEnabled(st.PackID)
+	state, err := LoadState(h.stateFile())
+	if err == nil && state.PackID != "" {
+		m.FollowUpdates = h.FollowEnabled(state.PackID)
 	}
 
 	if out, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "inspect", "-f", "{{.State.Status}} {{.RestartCount}}", h.Cfg.ContainerName); err == nil {
@@ -49,8 +50,10 @@ func (h *Host) CollectMetrics(ctx context.Context) Metrics {
 		if out, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", h.Cfg.ContainerName); err == nil {
 			m.ContainerMemBytes = parseMemUsage(out)
 		}
-		if out, err := h.rconCall(ctx, "neoforge tps"); err == nil {
-			m.TPS = parseTPS(out)
+		if cmd := tpsCommand(state.Env["TYPE"]); cmd != "" {
+			if out, err := h.rconCall(ctx, cmd); err == nil {
+				m.TPS = parseTPS(out)
+			}
 		}
 		if names, err := h.Players(ctx); err == nil {
 			m.Players = names
@@ -70,19 +73,40 @@ func (h *Host) CollectMetrics(ctx context.Context) Metrics {
 	return m
 }
 
+// tpsCommand returns the RCON command that reports TPS for a loader type from
+// the itzg TYPE variable. Fabric and Quilt have no built-in command, so it
+// returns "" and the caller skips the call.
+func tpsCommand(loaderType string) string {
+	switch loaderType {
+	case "NEOFORGE":
+		return "neoforge tps"
+	case "FORGE":
+		return "forge tps"
+	default:
+		return ""
+	}
+}
+
 var (
-	tpsRE     = regexp.MustCompile(`Overall: ([0-9.]+) TPS`)
+	// tpsRE matches the NeoForge "Overall: 20.000 TPS" line or the Forge
+	// "Mean TPS: 20.000" figure, whichever comes first.
+	tpsRE     = regexp.MustCompile(`Overall: ([0-9.]+) TPS|Mean TPS: ([0-9.]+)`)
 	memRE     = regexp.MustCompile(`^\s*([0-9.]+)\s*([KMGT]?i?B)`)
 	memLineRE = regexp.MustCompile(`(?m)^(MemTotal|MemAvailable):\s+(\d+)\s+kB`)
 )
 
-// parseTPS reads the overall ticks per second from the server's tps reply.
+// parseTPS reads the ticks per second from the server's tps reply, in either
+// the NeoForge or the Forge format.
 func parseTPS(out string) float64 {
 	m := tpsRE.FindStringSubmatch(out)
 	if m == nil {
 		return 0
 	}
-	v, _ := strconv.ParseFloat(m[1], 64)
+	num := m[1]
+	if num == "" {
+		num = m[2]
+	}
+	v, _ := strconv.ParseFloat(num, 64)
 	return v
 }
 

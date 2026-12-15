@@ -11,8 +11,26 @@ func TestParseTPS(t *testing.T) {
 	if v := parseTPS("Overall: 20.000 TPS (1.087 ms/tick)\n"); v != 20 {
 		t.Errorf("tps = %v", v)
 	}
+	if v := parseTPS("Overall: Mean tick time: 2.345 ms. Mean TPS: 20.000\n"); v != 20 {
+		t.Errorf("forge tps = %v", v)
+	}
 	if v := parseTPS("no such thing"); v != 0 {
 		t.Errorf("unknown tps = %v", v)
+	}
+}
+
+func TestTPSCommand(t *testing.T) {
+	cases := map[string]string{
+		"NEOFORGE": "neoforge tps",
+		"FORGE":    "forge tps",
+		"FABRIC":   "",
+		"QUILT":    "",
+		"":         "",
+	}
+	for loader, want := range cases {
+		if got := tpsCommand(loader); got != want {
+			t.Errorf("tpsCommand(%q) = %q, want %q", loader, got, want)
+		}
 	}
 }
 
