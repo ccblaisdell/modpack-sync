@@ -720,3 +720,21 @@ func (s *Service) HostScheduleSet(ctx context.Context, hostID string, sch HostSc
 	}
 	return hostError(rec, resp)
 }
+
+// HostSetFollow pins or unpins a host's pack for new versions.
+func (s *Service) HostSetFollow(ctx context.Context, hostID string, follow bool) error {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(map[string]bool{"follow": follow})
+	resp, err := s.callHost(ctx, rec, http.MethodPut, "/api/follow", bytes.NewReader(body), "application/json", true, hostHTTP)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	return hostError(rec, resp)
+}

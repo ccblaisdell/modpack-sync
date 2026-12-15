@@ -1744,6 +1744,24 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       el("div", { class: "host-pack", text: h.pack_name ? (h.pack_name + " · v" + h.version) : "No pack yet" })
     ];
     lines.push(el("div", { class: "host-busy", text: "World: " + (h.world || "world") }));
+    var follow = h.metrics ? h.metrics.follow_updates : true;
+    var followLine = el("div", { class: "host-busy" }, [
+      el("span", { text: follow ? "Updates: this pack follows new versions. " : "Updates: pinned to v" + h.version + ". " })
+    ]);
+    var followBtn = el("button", { type: "button", class: "secondary", text: follow ? "Pin this version" : "Follow updates" });
+    followBtn.disabled = !canAct;
+    followBtn.addEventListener("click", function () {
+      var want = !follow;
+      var go = function () {
+        api("/api/host/follow", { host_id: h.host_id, follow: want }).then(function () {
+          toast(want ? "The server will follow new versions." : "The server is pinned to this version.");
+          setTimeout(refresh, 500);
+        }).catch(function (e) { toast(e.message); });
+      };
+      if (!want || window.confirm("Pin the server to v" + h.version + "? It will not update when new versions are published.")) go();
+    });
+    followLine.appendChild(followBtn);
+    lines.push(followLine);
     var newer = newerPack(h);
     if (newer) {
       lines.push(el("div", { class: "host-update" }, [

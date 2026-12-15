@@ -17,6 +17,8 @@ type State struct {
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 	// World is the folder the server runs. Empty means the default, "world".
 	World string `json:"world,omitempty"`
+	// FailedVersion is a version that failed to start and was rolled back. It is not retried.
+	FailedVersion int `json:"failed_version,omitempty"`
 	// Env is the itzg environment for the running pack, without LEVEL.
 	Env map[string]string `json:"env,omitempty"`
 }

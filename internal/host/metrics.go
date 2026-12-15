@@ -25,14 +25,18 @@ type Metrics struct {
 	DiskTotalBytes    int64     `json:"disk_total_bytes"`
 	Load1             float64   `json:"load1"`
 	TempC             float64   `json:"temp_c"`
-	Players           []string  `json:"players"` // nil when the list could not be read
-	Paused            bool      `json:"paused"`  // asleep under auto-pause; uses almost no CPU
+	Players           []string  `json:"players"`        // nil when the list could not be read
+	Paused            bool      `json:"paused"`         // asleep under auto-pause; uses almost no CPU
+	FollowUpdates     bool      `json:"follow_updates"` // the pack follows new versions (not pinned)
 }
 
 // CollectMetrics gathers a snapshot. Each part is read on its own, so one
 // failure does not hide the rest.
 func (h *Host) CollectMetrics(ctx context.Context) Metrics {
 	m := Metrics{At: h.now(), Container: "absent", Paused: h.Paused()}
+	if st, err := LoadState(h.stateFile()); err == nil && st.PackID != "" {
+		m.FollowUpdates = h.FollowEnabled(st.PackID)
+	}
 
 	if out, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "inspect", "-f", "{{.State.Status}} {{.RestartCount}}", h.Cfg.ContainerName); err == nil {
 		fields := strings.Fields(out)
