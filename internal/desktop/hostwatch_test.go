@@ -50,17 +50,20 @@ func TestHostAlertsAnnounceOnceAndMetricsReachState(t *testing.T) {
 
 	// First poll: the existing alert is recorded, not announced.
 	r.svc.pollHosts(r.ctx)
-	if len(r.notes) != 0 {
-		t.Fatalf("first poll announced old alerts: %q", r.notes)
+	r.svc.notifyWG.Wait()
+	if len(r.notesSnapshot()) != 0 {
+		t.Fatalf("first poll announced old alerts: %q", r.notesSnapshot())
 	}
 
 	ah.mu.Lock()
 	ah.events = append(ah.events, HostEvent{ID: 2, Kind: "stopped", Text: "The Minecraft server stopped unexpectedly."})
 	ah.mu.Unlock()
 	r.svc.pollHosts(r.ctx)
+	r.svc.notifyWG.Wait()
 	r.svc.pollHosts(r.ctx) // the same alert again must not repeat
-	if len(r.notes) != 1 || !strings.Contains(r.notes[0], "stopped unexpectedly") {
-		t.Fatalf("notes = %q, want one alert", r.notes)
+	r.svc.notifyWG.Wait()
+	if len(r.notesSnapshot()) != 1 || !strings.Contains(r.notesSnapshot()[0], "stopped unexpectedly") {
+		t.Fatalf("notes = %q, want one alert", r.notesSnapshot())
 	}
 
 	st := r.svc.State(r.ctx)
@@ -77,8 +80,9 @@ func TestHostGoingSilentIsAnnouncedOnce(t *testing.T) {
 	registerHost(t, r, "mbp2015", hostSrv.URL)
 
 	r.svc.pollHosts(r.ctx) // online
-	if len(r.notes) != 0 {
-		t.Fatalf("online host announced: %q", r.notes)
+	r.svc.notifyWG.Wait()
+	if len(r.notesSnapshot()) != 0 {
+		t.Fatalf("online host announced: %q", r.notesSnapshot())
 	}
 	// The host stops reporting: its record is now an hour old.
 	rec := `{"host_id":"mbp2015","last_seen":"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + `","name":"Minecraft (MBP)","url":"` + hostSrv.URL + `","state":"running"}`
@@ -86,9 +90,11 @@ func TestHostGoingSilentIsAnnouncedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.svc.pollHosts(r.ctx)
+	r.svc.notifyWG.Wait()
 	r.svc.pollHosts(r.ctx)
-	if len(r.notes) != 1 || !strings.Contains(r.notes[0], "stopped reporting") {
-		t.Errorf("notes = %q, want one offline notice", r.notes)
+	r.svc.notifyWG.Wait()
+	if len(r.notesSnapshot()) != 1 || !strings.Contains(r.notesSnapshot()[0], "stopped reporting") {
+		t.Errorf("notes = %q, want one offline notice", r.notesSnapshot())
 	}
 }
 
@@ -105,8 +111,9 @@ func TestHostEventFeedNewestFirstAndAnnouncesNewOnce(t *testing.T) {
 
 	// First poll fills the feed with the existing events and announces none.
 	r.svc.pollHosts(r.ctx)
-	if len(r.notes) != 0 {
-		t.Fatalf("first poll announced old events: %q", r.notes)
+	r.svc.notifyWG.Wait()
+	if len(r.notesSnapshot()) != 0 {
+		t.Fatalf("first poll announced old events: %q", r.notesSnapshot())
 	}
 	st := r.svc.State(r.ctx)
 	if len(st.Hosts) != 1 {
@@ -121,9 +128,11 @@ func TestHostEventFeedNewestFirstAndAnnouncesNewOnce(t *testing.T) {
 	ah.events = append(ah.events, HostEvent{ID: 4, Kind: "left", Text: "Sam left"})
 	ah.mu.Unlock()
 	r.svc.pollHosts(r.ctx)
+	r.svc.notifyWG.Wait()
 	r.svc.pollHosts(r.ctx)
-	if len(r.notes) != 1 || !strings.Contains(r.notes[0], "Sam left") {
-		t.Fatalf("notes = %q, want one notice for the new event", r.notes)
+	r.svc.notifyWG.Wait()
+	if len(r.notesSnapshot()) != 1 || !strings.Contains(r.notesSnapshot()[0], "Sam left") {
+		t.Fatalf("notes = %q, want one notice for the new event", r.notesSnapshot())
 	}
 	st = r.svc.State(r.ctx)
 	if got := eventIDs(st.Hosts[0].Events); !equalInts(got, []int{4, 3, 2, 1}) {
@@ -142,6 +151,7 @@ func TestHostEventFeedCappedAndNoDuplicates(t *testing.T) {
 	registerHost(t, r, "mbp2015", hostSrv.URL)
 
 	r.svc.pollHosts(r.ctx)
+	r.svc.notifyWG.Wait()
 	st := r.svc.State(r.ctx)
 	feed := st.Hosts[0].Events
 	if len(feed) != hostFeedMax {
@@ -159,7 +169,9 @@ func TestHostEventFeedCappedAndNoDuplicates(t *testing.T) {
 	}
 	ah.mu.Unlock()
 	r.svc.pollHosts(r.ctx)
+	r.svc.notifyWG.Wait()
 	r.svc.pollHosts(r.ctx)
+	r.svc.notifyWG.Wait()
 	st = r.svc.State(r.ctx)
 	feed = st.Hosts[0].Events
 	if len(feed) != hostFeedMax {
@@ -178,8 +190,8 @@ func TestHostEventFeedCappedAndNoDuplicates(t *testing.T) {
 	if feed[0].ID != 65 || feed[len(feed)-1].ID != 16 {
 		t.Errorf("feed runs %d..%d, want 65..16", feed[0].ID, feed[len(feed)-1].ID)
 	}
-	if len(r.notes) != 5 {
-		t.Errorf("notes = %d, want 5 (one per new event)", len(r.notes))
+	if len(r.notesSnapshot()) != 5 {
+		t.Errorf("notes = %d, want 5 (one per new event)", len(r.notesSnapshot()))
 	}
 }
 
@@ -210,6 +222,7 @@ func TestHostActionsAreFedButNotAnnounced(t *testing.T) {
 	t.Cleanup(hostSrv.Close)
 	registerHost(t, r, "mbp2015", hostSrv.URL)
 	r.svc.pollHosts(r.ctx)
+	r.svc.notifyWG.Wait()
 
 	ah.mu.Lock()
 	ah.events = append(ah.events,
@@ -218,10 +231,12 @@ func TestHostActionsAreFedButNotAnnounced(t *testing.T) {
 	)
 	ah.mu.Unlock()
 	r.svc.pollHosts(r.ctx)
+	r.svc.notifyWG.Wait()
 	r.svc.pollHosts(r.ctx)
+	r.svc.notifyWG.Wait()
 
-	if len(r.notes) != 1 || !strings.Contains(r.notes[0], "stopped unexpectedly") {
-		t.Fatalf("notes = %q, want only the stopped notice", r.notes)
+	if len(r.notesSnapshot()) != 1 || !strings.Contains(r.notesSnapshot()[0], "stopped unexpectedly") {
+		t.Fatalf("notes = %q, want only the stopped notice", r.notesSnapshot())
 	}
 	st := r.svc.State(r.ctx)
 	feed := st.Hosts[0].Events

@@ -115,7 +115,7 @@ func TestRequestWorkerPublishesWithNote(t *testing.T) {
 	r.addLocalCF("Scratch", map[string]string{"mods/a.jar": "a"})
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
-	r.notes = nil
+	r.clearNotes()
 
 	if _, err := r.client().CreateRequest(r.ctx, client.NewShareRequest{
 		PCID: testPCID, Instance: "curseforge/Scratch", Note: "added A", RequestedBy: "Example Laptop",
@@ -146,7 +146,7 @@ func TestRequestWorkerPublishesWithNote(t *testing.T) {
 		t.Errorf("pack %s not on the server", reqs[0].PackID)
 	}
 	if n := r.contains("Example Laptop shared Scratch from this PC"); n != 1 {
-		t.Errorf("notification count = %d, notes %q", n, r.notes)
+		t.Errorf("notification count = %d, notes %q", n, r.notesSnapshot())
 	}
 }
 
@@ -164,7 +164,7 @@ func TestRequestWorkerFailsForMissingInstance(t *testing.T) {
 		t.Fatalf("request = %+v, want failed naming the instance", reqs)
 	}
 	if r.contains("shared") != 0 {
-		t.Errorf("a failed request was announced: %q", r.notes)
+		t.Errorf("a failed request was announced: %q", r.notesSnapshot())
 	}
 }
 
