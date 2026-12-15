@@ -172,6 +172,7 @@ func cmdServe(args []string, stdout io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go agent.ReportLoop(ctx, time.Minute)
+	go agent.MetricsLoop(ctx, 30*time.Second)
 
 	srv := &http.Server{Addr: *addr, Handler: agent.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {

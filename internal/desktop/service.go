@@ -66,6 +66,9 @@ type Service struct {
 	publishMu sync.Mutex
 
 	notifyWG sync.WaitGroup // notifications in flight (tests wait on it)
+
+	// hw holds each Minecraft host's latest metrics and the alerts already shown.
+	hw hostWatch
 }
 
 // New returns a Service. It does not start the loop; call Run.
@@ -90,6 +93,7 @@ func New(opts Options) *Service {
 		cli:      client.NewPool(serverList(opts.Config), opts.Config.PublishToken),
 		poker:    &pack.Poker{AppRunning: opts.AppRunning},
 		trigger:  make(chan struct{}, 1),
+		hw:       hostWatch{metrics: map[string]HostMetrics{}, seen: map[string]int{}},
 		notified: map[string]bool{},
 	}
 }
@@ -124,6 +128,7 @@ func (s *Service) Run(ctx context.Context) {
 		poll = time.Duration(config.DefaultPollSeconds) * time.Second
 	}
 	go s.requestLoop(ctx)
+	go s.watchHosts(ctx)
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {
@@ -347,6 +352,9 @@ func (s *Service) State(ctx context.Context) State {
 	if st.ServerOK {
 		if hosts, err := s.cli.ListHosts(lctx); err == nil {
 			st.Hosts = hostViews(hosts, time.Now())
+			for i := range st.Hosts {
+				st.Hosts[i].Metrics = s.hostMetricsFor(st.Hosts[i].HostID)
+			}
 		}
 	}
 	if st.ServerOK {
