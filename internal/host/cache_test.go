@@ -163,3 +163,108 @@ func TestPruneRemovesBlobsNoManifestReferences(t *testing.T) {
 		}
 	}
 }
+
+// savePackVersion saves a manifest of packID at version v, whose files are the
+// given blobs, and writes each blob into the cache.
+func savePackVersion(t *testing.T, h *Host, packID string, v int, blobs ...string) {
+	t.Helper()
+	m := manifest.Manifest{PackID: packID, Version: v, Name: "test pack", Launcher: manifest.LauncherCurseForge, Minecraft: "1.21.1"}
+	for _, b := range blobs {
+		m.Files = append(m.Files, manifest.File{Path: "mods/" + b + ".jar", SHA256: sum([]byte(b)), Size: int64(len(b))})
+		writeFile(t, blobPath(h.cacheDir(), sum([]byte(b))), b)
+	}
+	if err := h.saveManifest(m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPruneKeepsNewestFiveVersions(t *testing.T) {
+	h, _ := newCacheTest(t)
+	for v := 1; v <= 8; v++ {
+		savePackVersion(t, h, "xgcqe8qo", v, "v"+string(rune('a'+v)))
+	}
+	if err := h.pruneOldManifests(State{PackID: "xgcqe8qo", Version: 8}); err != nil {
+		t.Fatal(err)
+	}
+	for v := 1; v <= 8; v++ {
+		if got := exists(h.manifestFile("xgcqe8qo", v)); got != (v >= 4) {
+			t.Errorf("manifest v%d exists = %v, want %v", v, got, v >= 4)
+		}
+	}
+}
+
+func TestPruneKeepsRunningVersionAndRollbackTarget(t *testing.T) {
+	h, _ := newCacheTest(t)
+	for v := 1; v <= 9; v++ {
+		savePackVersion(t, h, "xgcqe8qo", v, "v"+string(rune('a'+v)))
+	}
+	if err := h.pruneOldManifests(State{PackID: "xgcqe8qo", Version: 2}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]bool{1: true, 2: true, 5: true, 6: true, 7: true, 8: true, 9: true}
+	for v := 1; v <= 9; v++ {
+		if got := exists(h.manifestFile("xgcqe8qo", v)); got != want[v] {
+			t.Errorf("manifest v%d exists = %v, want %v", v, got, want[v])
+		}
+	}
+}
+
+func TestPruneRemovesOnlyBlobsOfDeletedManifests(t *testing.T) {
+	h, _ := newCacheTest(t)
+	for v := 1; v <= 6; v++ {
+		savePackVersion(t, h, "xgcqe8qo", v, "shared", "v"+string(rune('a'+v)))
+	}
+	if err := h.pruneOldManifests(State{PackID: "xgcqe8qo", Version: 6}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pruneCache(); err != nil {
+		t.Fatal(err)
+	}
+	if exists(blobPath(h.cacheDir(), sum([]byte("vb")))) {
+		t.Error("blob only used by deleted v1 manifest was kept")
+	}
+	for _, b := range []string{"shared", "vc", "vg"} {
+		if !exists(blobPath(h.cacheDir(), sum([]byte(b)))) {
+			t.Errorf("blob %s used by kept manifests was pruned", b)
+		}
+	}
+}
+
+func TestPruneIsPerPack(t *testing.T) {
+	h, _ := newCacheTest(t)
+	for v := 1; v <= 7; v++ {
+		savePackVersion(t, h, "xgcqe8qo", v, "x"+string(rune('a'+v)))
+		savePackVersion(t, h, "my-pack", v, "y"+string(rune('a'+v)))
+	}
+	if err := h.pruneOldManifests(State{PackID: "xgcqe8qo", Version: 7}); err != nil {
+		t.Fatal(err)
+	}
+	for v := 1; v <= 7; v++ {
+		if got := exists(h.manifestFile("xgcqe8qo", v)); got != (v >= 3) {
+			t.Errorf("xgcqe8qo v%d exists = %v, want %v", v, got, v >= 3)
+		}
+		if got := exists(h.manifestFile("my-pack", v)); got != (v >= 3) {
+			t.Errorf("my-pack v%d exists = %v, want %v", v, got, v >= 3)
+		}
+	}
+}
+
+func TestPruneLeavesUnknownFilesAlone(t *testing.T) {
+	h, _ := newCacheTest(t)
+	for v := 1; v <= 7; v++ {
+		savePackVersion(t, h, "xgcqe8qo", v, "v"+string(rune('a'+v)))
+	}
+	dir := filepath.Join(h.Cfg.Root, "manifests")
+	unknown := []string{"notes.txt", "xgcqe8qo-abc.json", "xgcqe8qo-01.json", "xgcqe8qo-0.json", "-3.json"}
+	for _, name := range unknown {
+		writeFile(t, filepath.Join(dir, name), "{}")
+	}
+	if err := h.pruneOldManifests(State{PackID: "xgcqe8qo", Version: 7}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range unknown {
+		if !exists(filepath.Join(dir, name)) {
+			t.Errorf("unknown file %s was removed", name)
+		}
+	}
+}

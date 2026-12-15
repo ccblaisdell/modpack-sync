@@ -150,7 +150,8 @@ func (h *Host) Sync(ctx context.Context, packID string, version int) (State, err
 	if err := h.commitRunning(ctx, s); err != nil {
 		return s, fmt.Errorf("start server: %w", err)
 	}
-	// Best effort: a failed prune only leaves unused files in the cache.
+	// Best effort: a failed prune only leaves old files on disk.
+	_ = h.pruneOldManifests(s)
 	_ = h.pruneCache()
 	return s, nil
 }
