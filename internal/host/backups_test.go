@@ -30,8 +30,8 @@ func TestScheduledBackupWritesArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(name, "-scheduled-world.tar.gz") {
-		t.Errorf("backup name = %q", name)
+	if want := "__xgcqe8qo__scheduled__world.tar.gz"; !strings.HasSuffix(name, want) {
+		t.Errorf("backup name = %q, want suffix %q", name, want)
 	}
 	if !exists(filepath.Join(root, "backups", name)) {
 		t.Error("archive not written")
@@ -45,28 +45,200 @@ func TestScheduledBackupNeedsAWorld(t *testing.T) {
 	}
 }
 
-func TestPruneKeepsNewestScheduled(t *testing.T) {
+func TestBackupNameRoundTrip(t *testing.T) {
+	stamp := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	for _, kind := range []string{kindScheduled, kindBeforeSwap} {
+		name := backupFileName(stamp, "xgcqe8qo", kind, "my world_2.0")
+		gotStamp, pack, gotKind, world, ok := parseBackupName(name)
+		if !ok || !gotStamp.Equal(stamp) || pack != "xgcqe8qo" || gotKind != kind || world != "my world_2.0" {
+			t.Errorf("%s parsed as %v %q %q %q %v", name, gotStamp, pack, gotKind, world, ok)
+		}
+	}
+}
+
+func TestParseBackupName(t *testing.T) {
+	stamp := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name, pack, kind, world string
+	}{
+		{"20261201-000000-scheduled-world.tar.gz", "", kindScheduled, "world"},
+		{"20261201-000000-before-swap-old world.tar.gz", "", kindBeforeSwap, "old world"},
+		{"20261201-000000__ab-cd__before-swap__a__b.tar.gz", "ab-cd", kindBeforeSwap, "a__b"},
+	}
+	for _, c := range cases {
+		gotStamp, pack, kind, world, ok := parseBackupName(c.name)
+		if !ok || !gotStamp.Equal(stamp) || pack != c.pack || kind != c.kind || world != c.world {
+			t.Errorf("%s parsed as %v %q %q %q %v", c.name, gotStamp, pack, kind, world, ok)
+		}
+	}
+	notBackups := []string{
+		"notes.txt",
+		"scheduled-world.tar.gz",
+		"20261201-000000-other-world.tar.gz",
+		"20261201-000000-scheduled-.tar.gz",
+		"20261201-000000-scheduled-world.zip",
+		"20261301-000000__xgcqe8qo__scheduled__world.tar.gz",
+		"20261201-000000__xgcqe8qo__hourly__world.tar.gz",
+		"20261201-000000__xgcqe8qo__scheduled__.tar.gz",
+		"20261201-000000__xgcqe8qo__scheduled.tar.gz",
+	}
+	for _, name := range notBackups {
+		if _, _, _, _, ok := parseBackupName(name); ok {
+			t.Errorf("%s parsed as a backup", name)
+		}
+	}
+}
+
+// writeBackupAt writes an empty backup file with the given stamp and pack.
+func writeBackupAt(t *testing.T, h *Host, stamp time.Time, pack, kind string) {
+	t.Helper()
+	writeFile(t, filepath.Join(h.backupsDir(), backupFileName(stamp, pack, kind, "world")), "x")
+}
+
+// countBackups tallies the backups left, by pack and kind.
+func countBackups(t *testing.T, h *Host) map[string]int {
+	t.Helper()
+	list, err := h.backupList()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]int{}
+	for _, b := range list {
+		out[b.Pack+"/"+b.Kind]++
+	}
+	return out
+}
+
+func TestPruneKeepsScheduledPerPack(t *testing.T) {
+	h, _ := backupHost(t)
+	now := h.now()
+	for i := 0; i < 16; i++ {
+		writeBackupAt(t, h, now.Add(-time.Duration(i)*time.Hour), "xgcqe8qo", kindScheduled)
+	}
+	for i := 0; i < 5; i++ {
+		writeBackupAt(t, h, now.Add(-time.Duration(i)*time.Hour), "other-pack", kindScheduled)
+	}
+	// Old-style names have no pack; they form one group of their own.
+	for i := 0; i < 5; i++ {
+		name := now.Add(-time.Duration(i)*time.Hour).Format(stampLayout) + "-scheduled-world.tar.gz"
+		writeFile(t, filepath.Join(h.backupsDir(), name), "x")
+	}
+	if err := h.pruneBackups("xgcqe8qo"); err != nil {
+		t.Fatal(err)
+	}
+	got := countBackups(t, h)
+	want := map[string]int{
+		"xgcqe8qo/" + kindScheduled:   scheduledKeepRunning,
+		"other-pack/" + kindScheduled: scheduledKeepOther,
+		"/" + kindScheduled:           scheduledKeepOther,
+	}
+	for k, n := range want {
+		if got[k] != n {
+			t.Errorf("%s: kept %d, want %d (all: %v)", k, got[k], n, got)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("unexpected groups left: %v", got)
+	}
+}
+
+func TestPruneBeforeSwapByAgeAndCount(t *testing.T) {
+	h, root := backupHost(t)
+	now := h.now()
+	old := now.Add(-40 * 24 * time.Hour)
+	// Pack A: a 40-day-old backup with six newer ones is the seventh, so it goes.
+	for i := 0; i < 6; i++ {
+		writeBackupAt(t, h, now.Add(-time.Duration(i+1)*time.Hour), "pack-a", kindBeforeSwap)
+	}
+	oldA := backupFileName(old, "pack-a", kindBeforeSwap, "world")
+	writeBackupAt(t, h, old, "pack-a", kindBeforeSwap)
+	// Pack B: the same old backup with four newer ones is among the newest five, so it stays.
+	for i := 0; i < 4; i++ {
+		writeBackupAt(t, h, now.Add(-time.Duration(i+1)*time.Hour), "pack-b", kindBeforeSwap)
+	}
+	oldB := backupFileName(old, "pack-b", kindBeforeSwap, "world")
+	writeBackupAt(t, h, old, "pack-b", kindBeforeSwap)
+	// Scheduled backups are never removed by the before-swap rule.
+	writeBackupAt(t, h, old, "pack-b", kindScheduled)
+
+	if err := h.pruneBackups("pack-a"); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(root, "backups", oldA)) {
+		t.Error("40-day-old before-swap backup beyond the newest 5 was kept")
+	}
+	if !exists(filepath.Join(root, "backups", oldB)) {
+		t.Error("40-day-old before-swap backup among the newest 5 was deleted")
+	}
+	if got := countBackups(t, h)["pack-b/"+kindScheduled]; got != 1 {
+		t.Errorf("scheduled backup of pack-b: %d left, want 1", got)
+	}
+}
+
+// lockBackupDir makes the backups folder read-only for the rest of the test. A file
+// that already exists there can still be written, but none can be removed.
+func lockBackupDir(t *testing.T, h *Host) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	dir := h.backupsDir()
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+}
+
+// A backup over a read-only folder rewrites its own file, so the prune that
+// follows cannot delete the old ones. The backup must still succeed.
+func TestPruneFailureDoesNotFailScheduledBackup(t *testing.T) {
+	h, _ := backupHost(t)
+	now := h.now()
+	// The file the backup will write, then 15 older ones: the last two are beyond the keep count.
+	writeBackupAt(t, h, now, "xgcqe8qo", kindScheduled)
+	for i := 1; i < 16; i++ {
+		writeBackupAt(t, h, now.Add(-time.Duration(i)*time.Hour), "xgcqe8qo", kindScheduled)
+	}
+	lockBackupDir(t, h)
+	name, err := h.ScheduledBackup(context.Background())
+	if err != nil {
+		t.Fatalf("prune failure failed the backup: %v", err)
+	}
+	if !exists(filepath.Join(h.backupsDir(), name)) {
+		t.Error("backup not written")
+	}
+}
+
+func TestPruneFailureDoesNotFailSwitch(t *testing.T) {
+	h, root := backupHost(t)
+	s, err := LoadState(h.stateFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := h.now()
+	old := now.Add(-40 * 24 * time.Hour)
+	// The file the swap will write, then six old before-swap backups. The last two
+	// are past the keep count and too old, so their deletion fails.
+	writeBackupAt(t, h, now, "xgcqe8qo", kindBeforeSwap)
+	for i := 0; i < 6; i++ {
+		writeBackupAt(t, h, old.Add(-time.Duration(i)*time.Hour), "xgcqe8qo", kindBeforeSwap)
+	}
+	lockBackupDir(t, h)
+	if err := h.retire(s); err != nil {
+		t.Fatalf("prune failure failed the switch: %v", err)
+	}
+	if exists(filepath.Join(root, "data", "world")) {
+		t.Error("running world still in data after retire")
+	}
+}
+
+func TestRestoreOldStyleArchive(t *testing.T) {
 	h, root := backupHost(t)
 	dir := filepath.Join(root, "backups")
 	os.MkdirAll(dir, 0o755)
-	for i := 0; i < scheduledRetain+3; i++ {
-		os.WriteFile(filepath.Join(dir, "2026121"+string(rune('0'+i%10))+"-"+string(rune('a'+i))+"-scheduled-world.tar.gz"), []byte("x"), 0o644)
-	}
-	os.WriteFile(filepath.Join(dir, "20261201-000000-before-swap-world.tar.gz"), []byte("x"), 0o644)
-	if err := h.pruneScheduled(); err != nil {
-		t.Fatal(err)
-	}
-	list, _ := h.ListBackups()
-	var sched, other int
-	for _, b := range list {
-		if strings.Contains(b.Name, scheduledTag) {
-			sched++
-		} else {
-			other++
-		}
-	}
-	if sched != scheduledRetain || other != 1 {
-		t.Errorf("scheduled = %d, other = %d; want %d and 1", sched, other, scheduledRetain)
+	tarGz(t, filepath.Join(dir, "20261201-000000-scheduled-world.tar.gz"), map[string]string{"world/level.dat": "x"})
+	if _, err := h.RestoreBackup("20261201-000000-scheduled-world.tar.gz"); err != nil {
+		t.Errorf("restore of old-style name: %v", err)
 	}
 }
 

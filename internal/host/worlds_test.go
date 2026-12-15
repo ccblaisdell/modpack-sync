@@ -178,8 +178,8 @@ func TestActivateSavesRunningWorldAndBacksItUp(t *testing.T) {
 		t.Errorf("running world not saved: %q", got)
 	}
 	backups, _ := os.ReadDir(filepath.Join(root, "backups"))
-	if len(backups) != 1 || !strings.Contains(backups[0].Name(), "before-swap-world") {
-		t.Errorf("backups = %v, want one before-swap-world archive", backups)
+	if len(backups) != 1 || !strings.HasSuffix(backups[0].Name(), "__xgcqe8qo__before-swap__world.tar.gz") {
+		t.Errorf("backups = %v, want one before-swap archive for pack xgcqe8qo", backups)
 	}
 	s, _ := LoadState(h.stateFile())
 	if s.World != "alt" {

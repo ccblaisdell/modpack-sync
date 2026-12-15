@@ -133,7 +133,10 @@ Only one operation runs at a time. A second write returns 409 with the running o
 - **Switching worlds** saves the running world and backs it up first.
 - **Restore** makes a new saved world from a backup. It does not change the running world; switch to it when you want to.
 - **Stopping** gives the server up to 2 minutes to save the world (`stop_grace_period: 2m` in `compose.yaml`). Docker kills the server only after that.
-- **Backups** run daily. The newest 14 scheduled backups are kept, across all packs, and older scheduled ones are deleted. "Back up now" is in the Worlds panel. Backups taken before switches are not pruned.
+- **Backups** run daily. Backup file names include the pack ID: `<stamp>__<pack>__<kind>__<world>.tar.gz`. Older names without a pack ID still work.
+- **Scheduled backups** are kept per pack. The running pack keeps its newest 14. Each other pack keeps its newest 3.
+- **Before-switch backups** are kept per pack. Each pack keeps its newest 5. Older ones are deleted after 30 days.
+- "Back up now" is in the Worlds panel.
 - **Downloads** of the running world save it first, so the zip is current. The server flushes and pauses world writes for the copy when RCON answers.
 - **Pack files are cached** under `ROOT/cache/`, by SHA-256. A re-sync of the same version downloads nothing. A version the host has run before, including a rollback, installs from the cache and its saved manifest, so it works while the Pack Share server is down. Unused files are pruned after each successful sync. Saved manifests are never pruned, so the cache keeps every version the host has run.
 - **Metrics**: TPS is read with RCON for NeoForge and Forge packs. Fabric and Quilt have no built-in TPS command, so the gauge shows a dash.
