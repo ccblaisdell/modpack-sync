@@ -126,6 +126,10 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .host-players { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .host-log { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 260px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); white-space: pre-wrap; word-break: break-word; margin: 0 0 8px; }
 .host-cmd { display: flex; gap: 8px; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 16px; margin-bottom: 10px; }
+.settings-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.settings-grid label.check { flex-direction: row; align-items: center; gap: 8px; }
+.settings-grid input[type=checkbox] { width: auto; margin: 0; }
 .host-search { display: flex; gap: 8px; margin-bottom: 8px; }
 .host-search input { flex: 1; }
 .connect { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); margin-top: 4px; flex-wrap: wrap; }
@@ -433,6 +437,11 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
         <button type="button" class="secondary" id="ha-add-op">Make operator</button>
         <button type="button" class="secondary" id="ha-add-ban">Ban</button>
       </div>
+    </div>
+    <div class="host-console hidden" id="host-settings">
+      <p class="lead">Changes apply the next time the server starts. Other server settings are left as they are.</p>
+      <div class="settings-grid" id="hs-fields"></div>
+      <div class="host-cmd"><button type="button" id="hs-save">Save settings</button></div>
     </div>
     <div class="host-console hidden" id="host-crash">
       <div class="host-players">Crash reports on the server, newest first. Send the text to someone who can read it when the server keeps stopping.</div>
@@ -1775,6 +1784,12 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       else loadCrashes(h.host_id);
     });
     btns.push(crashToggle);
+    var setToggle = el("button", { type: "button", class: "secondary", text: settingsOpen === h.host_id ? "Hide settings" : "Settings" });
+    setToggle.addEventListener("click", function () {
+      if (settingsOpen === h.host_id) { settingsOpen = ""; renderServer(lastState); }
+      else loadSettings(h.host_id);
+    });
+    btns.push(setToggle);
     var card = el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
     if (cache && cache.open) card.appendChild(worldsPanel(h, canAct && !h.busy));
     return card;
@@ -1864,6 +1879,63 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
         setTimeout(function () { loadMods(host.host_id); }, 4000);
       }).catch(function (e) { toast(e.message); });
     });
+  });
+
+  // ---- settings: the form is built when opened, so typing is not interrupted by refreshes.
+
+  var settingsOpen = "";
+  var settingsSpecs = [];
+
+  function loadSettings(hostId) {
+    settingsOpen = hostId;
+    renderServer(lastState);
+    api("/api/host/properties?host_id=" + encodeURIComponent(hostId)).then(function (d) {
+      settingsSpecs = d.specs || [];
+      var box = $("hs-fields");
+      box.textContent = "";
+      settingsSpecs.forEach(function (sp) {
+        var v = (d.values || {})[sp.key];
+        var control;
+        var label;
+        if (sp.kind === "bool") {
+          control = el("input", { type: "checkbox", "data-key": sp.key });
+          control.checked = v === "true";
+          label = el("label", { class: "check" }, [control, el("span", { text: sp.label })]);
+        } else {
+          if (sp.kind === "choice") {
+            control = el("select", { "data-key": sp.key });
+            sp.choices.forEach(function (c) { control.appendChild(el("option", { value: c, text: c })); });
+          } else if (sp.kind === "int") {
+            control = el("input", { type: "number", "data-key": sp.key, min: String(sp.min), max: String(sp.max) });
+          } else {
+            control = el("input", { type: "text", "data-key": sp.key, maxlength: "100" });
+          }
+          control.value = v !== undefined ? v : "";
+          label = el("label", null, [el("span", { text: sp.label }), control]);
+        }
+        box.appendChild(label);
+      });
+      if (!settingsSpecs.length) box.appendChild(el("div", { class: "host-busy", text: "No settings to show." }));
+    }).catch(function (e) {
+      toast(e.message);
+      settingsOpen = "";
+      renderServer(lastState);
+    });
+  }
+
+  $("hs-save").addEventListener("click", function () {
+    var hostId = settingsOpen;
+    if (!hostId) return;
+    var values = {};
+    $("hs-fields").querySelectorAll("[data-key]").forEach(function (c) {
+      values[c.dataset.key] = c.type === "checkbox" ? (c.checked ? "true" : "false") : c.value;
+    });
+    if (!window.confirm("Save these settings? They take effect the next time the server starts.")) return;
+    api("/api/host/properties", { host_id: hostId, values: values }).then(function () {
+      toast("Saved. They apply at the next start.");
+      settingsOpen = "";
+      renderServer(lastState);
+    }).catch(function (e) { toast(e.message); });
   });
 
   // ---- crash reports: read-only. Each report is the server's own text.
@@ -2315,6 +2387,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     renderMods(state);
     renderAccess(state);
     renderCrash(state);
+    $("host-settings").classList.toggle("hidden", !settingsOpen);
     var up = canAct && hosts.length > 0;
     $("host-upload").classList.toggle("hidden", !up);
     if (up) {

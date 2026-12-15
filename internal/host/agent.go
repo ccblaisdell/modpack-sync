@@ -66,6 +66,8 @@ type Agent struct {
 //	POST /api/backups/{name}/restore unpack a backup as a new saved world (token)
 //	GET  /api/crash-reports           server crash reports (token)
 //	GET  /api/crash-reports/{name}    one crash report's text (token)
+//	GET  /api/properties              editable server settings and their rules (open)
+//	PUT  /api/properties {values}     change them; applies at the next start (token)
 //	GET  /api/metrics                 latest server and machine sample (open)
 //	GET  /api/events?since=ID         alerts after ID (open)
 //	GET  /api/access                  whitelist, ops and bans (open)
@@ -98,6 +100,8 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /api/backups/{name}/restore", a.write(a.handleRestore))
 	mux.HandleFunc("GET /api/crash-reports", a.write(a.handleCrashList))
 	mux.HandleFunc("GET /api/crash-reports/{name}", a.write(a.handleCrashRead))
+	mux.HandleFunc("GET /api/properties", a.handleProperties)
+	mux.HandleFunc("PUT /api/properties", a.write(a.handlePropertiesPut))
 	mux.HandleFunc("GET /api/metrics", a.handleMetrics)
 	mux.HandleFunc("GET /api/events", a.handleEvents)
 	mux.HandleFunc("GET /api/access", a.handleAccess)
@@ -660,4 +664,28 @@ func (a *Agent) handleCrashRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeHostJSON(w, http.StatusOK, map[string]string{"text": text})
+}
+
+func (a *Agent) handleProperties(w http.ResponseWriter, r *http.Request) {
+	values, err := a.Host.ReadProperties()
+	if err != nil {
+		writeHostError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]any{"specs": EditableProperties, "values": values})
+}
+
+func (a *Agent) handlePropertiesPut(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Values map[string]string `json:"values"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	if err := a.Host.SetProperties(req.Values); err != nil {
+		writeHostError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]any{"ok": true, "applies": "at the next start"})
 }
