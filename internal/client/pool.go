@@ -180,6 +180,11 @@ func (p *Pool) LatestManifest(ctx context.Context, packID string) (manifest.Mani
 	return call(ctx, p, true, func(c *Client) (manifest.Manifest, error) { return c.LatestManifest(ctx, packID) })
 }
 
+// Manifest is Client.Manifest on the chosen server.
+func (p *Pool) Manifest(ctx context.Context, packID string, version int) (manifest.Manifest, error) {
+	return call(ctx, p, true, func(c *Client) (manifest.Manifest, error) { return c.Manifest(ctx, packID, version) })
+}
+
 // HasBlob is Client.HasBlob on the chosen server.
 func (p *Pool) HasBlob(ctx context.Context, sha string) (bool, error) {
 	return call(ctx, p, true, func(c *Client) (bool, error) { return c.HasBlob(ctx, sha) })
