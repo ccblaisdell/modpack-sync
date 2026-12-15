@@ -3,6 +3,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -119,6 +120,8 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return cfg, err
 	}
+	// Windows editors such as PowerShell's Set-Content -Encoding UTF8 add a byte-order mark.
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return cfg, fmt.Errorf("parsing %s: %w", path, err)
 	}
