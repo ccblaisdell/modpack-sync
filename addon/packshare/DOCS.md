@@ -12,6 +12,12 @@ this server.
 - **notify_target**: optional Home Assistant notify service to message on each
   publish, without the `notify.` prefix. Empty by default, because the PCs show
   their own notifications. A `packshare_published` event is always fired.
+- **replica_of**: optional URL of the main Pack Share server, for example
+  `http://packshare.example.test:8765`. When set, this server is a read-only backup. It
+  mirrors the main server every 5 minutes (packs, blobs, PCs and hosts), and
+  refuses every write with 503. PCs fall back to it when the main server is
+  down: they can still read and download packs, but cannot publish. Empty by
+  default.
 
 ## Where things live
 
@@ -40,6 +46,8 @@ this server.
 - `DELETE /api/packs/{id}` (token): stop sharing a pack. Its manifests move to
   `unshared/`, and it disappears from `/api/packs`. Fires a `packshare_unshared`
   event. Publishing to the same ID later starts the pack again at version 1.
+- `GET /api/replica`: on a backup, `{primary, last_sync, last_error, packs}`.
+  Answers 404 on the main server.
 - `GET /api/unshared`: packs unshared in the last 30 days, as
   `{pack_id, name, launcher, unshared_at}`. PCs use it to tell their copy why a
   pack vanished.

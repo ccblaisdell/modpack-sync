@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -21,6 +22,7 @@ const addonOptionsPath = "/data/options.json"
 type addonOptions struct {
 	PublishToken string `json:"publish_token"`
 	NotifyTarget string `json:"notify_target"`
+	ReplicaOf    string `json:"replica_of"`
 }
 
 func main() {
@@ -37,6 +39,9 @@ func main() {
 	listen := flag.String("listen", envOr("PACKSHARE_LISTEN", ":8765"), "listen address")
 	notifyTarget := flag.String("notify-target", firstNonEmpty(os.Getenv("PACKSHARE_NOTIFY_TARGET"), opts.NotifyTarget),
 		"Home Assistant notify service name")
+	replicaOf := flag.String("replica-of", firstNonEmpty(os.Getenv("PACKSHARE_REPLICA_OF"), opts.ReplicaOf),
+		"primary server URL; makes this a read-only backup that mirrors it")
+	replicaEvery := flag.Duration("replica-every", 5*time.Minute, "how often a replica syncs from its primary")
 	flag.Parse()
 
 	token := firstNonEmpty(os.Getenv("PACKSHARE_PUBLISH_TOKEN"), opts.PublishToken)
@@ -46,6 +51,8 @@ func main() {
 		PublishToken: token,
 		Notifier:     server.NewHANotifier(*notifyTarget),
 		Logger:       log,
+		ReplicaOf:    *replicaOf,
+		ReplicaEvery: *replicaEvery,
 	})
 	if err != nil {
 		log.Error("starting server failed", "err", err)
@@ -56,6 +63,10 @@ func main() {
 		Addr:              *listen,
 		Handler:           srv,
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if *replicaOf != "" {
+		go srv.RunReplica(context.Background())
+		log.Info("replica mode: mirroring primary, writes are refused", "primary", *replicaOf, "every", *replicaEvery)
 	}
 	log.Info("pack share server listening", "addr", *listen, "data", *dataDir)
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
