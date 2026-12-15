@@ -2181,6 +2181,8 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
 
   // Upload: a world folder from one of this PC's instances goes to the server.
   var uploading = false;
+  var upLoadedFor = null;   // the instance whose worlds are in the dropdown
+
   function fillUploadInstances(state) {
     var sel = $("up-instance");
     var prev = sel.value;
@@ -2189,7 +2191,11 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       sel.appendChild(el("option", { value: l.instance, text: l.name }));
     });
     if (prev) sel.value = prev;
-    if (sel.value !== prev || !$("up-world").options.length) loadLocalWorlds();
+    // Load the worlds only when the chosen instance changes, not on every refresh.
+    if (sel.value !== upLoadedFor) {
+      upLoadedFor = sel.value;
+      loadLocalWorlds();
+    }
   }
 
   function loadLocalWorlds() {
@@ -2199,9 +2205,12 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     if (!inst) return;
     api("/api/local-worlds?instance=" + encodeURIComponent(inst)).then(function (list) {
       sel.textContent = "";
+      if (!list.length) {
+        sel.appendChild(el("option", { value: "", text: "No worlds in this instance" }));
+        return;
+      }
       list.forEach(function (w) { sel.appendChild(el("option", { value: w, text: w })); });
-      if (list.length) $("up-name").value = list[0];
-      if (!list.length) toast("No worlds in that instance yet.");
+      $("up-name").value = list[0];
     }).catch(function (e) { toast(e.message); });
   }
 
@@ -2310,7 +2319,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     $("host-upload").classList.toggle("hidden", !up);
     if (up) {
       fillUploadInstances(state);
-      $("up-btn").disabled = uploading;
+      $("up-btn").disabled = uploading || !$("up-world").value;
     }
   }
 
