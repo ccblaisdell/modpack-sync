@@ -119,6 +119,9 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .host-worlds { width: 100%; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .host-world { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
 .host-world-name { font-weight: 600; }
+.host-gauges { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 6px; }
+.gauge.warn { color: var(--wait); }
+.gauge.bad { color: var(--bad); font-weight: 600; }
 .host-console { width: 100%; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .host-players { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
 .host-log { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 260px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); white-space: pre-wrap; word-break: break-word; margin: 0 0 8px; }
@@ -1710,6 +1713,8 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       el("div", { class: "host-pack", text: h.pack_name ? (h.pack_name + " · v" + h.version) : "No pack yet" })
     ];
     lines.push(el("div", { class: "host-busy", text: "World: " + (h.world || "world") }));
+    var gauges = gaugeLine(h.metrics);
+    if (gauges) lines.push(gauges);
     if (h.busy) lines.push(el("div", { class: "host-busy", text: "Working: " + h.busy + "…" }));
     if (h.last_error) lines.push(el("div", { class: "host-error", text: "Last error: " + h.last_error }));
     if (!h.online) lines.push(el("div", { class: "host-busy", text: "Last seen " + ago(h.last_seen) }));
@@ -2118,6 +2123,28 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       $("up-btn").disabled = false;
     });
   });
+
+  // gaugeLine shows the server's TPS and the machine's load, RAM, disk and temperature.
+  function gaugeLine(m) {
+    if (!m) return null;
+    var parts = [];
+    if (m.container === "running") {
+      parts.push({ text: "TPS " + (m.tps ? m.tps.toFixed(1) : "–"), cls: m.tps && m.tps < 18 ? "warn" : "" });
+      if (m.container_mem_bytes) parts.push({ text: "Server RAM " + fmtBytes(m.container_mem_bytes) });
+    }
+    if (m.mem_total_bytes) {
+      var used = m.mem_total_bytes - m.mem_avail_bytes;
+      var pct = used / m.mem_total_bytes;
+      parts.push({ text: "Machine RAM " + fmtBytes(used) + " of " + fmtBytes(m.mem_total_bytes), cls: pct > 0.9 ? "bad" : pct > 0.8 ? "warn" : "" });
+    }
+    if (m.disk_total_bytes) {
+      parts.push({ text: fmtBytes(m.disk_free_bytes) + " disk free", cls: m.disk_free_bytes < 10e9 ? "bad" : m.disk_free_bytes < 30e9 ? "warn" : "" });
+    }
+    if (m.load1) parts.push({ text: "Load " + m.load1.toFixed(2) });
+    if (m.temp_c) parts.push({ text: Math.round(m.temp_c) + " °C", cls: m.temp_c >= 85 ? "bad" : m.temp_c >= 75 ? "warn" : "" });
+    if (!parts.length) return null;
+    return el("div", { class: "host-gauges" }, parts.map(function (p) { return el("span", { class: "gauge " + (p.cls || ""), text: p.text }); }));
+  }
 
   function hostAction(hostId, op, packID, version) {
     var body = { host_id: hostId, op: op };

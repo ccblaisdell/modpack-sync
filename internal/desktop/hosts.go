@@ -44,6 +44,8 @@ type HostView struct {
 	PackName  string    `json:"pack_name,omitempty"`
 	Version   int       `json:"version,omitempty"`
 	World     string    `json:"world,omitempty"`
+	// Metrics is the latest sample from the host, when it has been read.
+	Metrics *HostMetrics `json:"metrics,omitempty"`
 }
 
 func hostViews(recs []client.HostRecord, now time.Time) []HostView {

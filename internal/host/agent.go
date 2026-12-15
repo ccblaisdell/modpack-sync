@@ -42,6 +42,9 @@ type Agent struct {
 	busy    string
 	lastErr string
 	wg      sync.WaitGroup
+
+	metrics Metrics
+	watch   watch
 }
 
 // Handler returns the HTTP API:
@@ -59,6 +62,8 @@ type Agent struct {
 //	POST /api/command {command}       run a server console command, returns the reply (token)
 //	GET  /api/console?lines=N         recent server log (token)
 //	GET  /api/players                 players online (open)
+//	GET  /api/metrics                 latest server and machine sample (open)
+//	GET  /api/events?since=ID         alerts after ID (open)
 //	GET  /api/access                  whitelist, ops and bans (open)
 //	POST /api/access {action, name}   whitelist_add, whitelist_remove, op, deop, ban, pardon (token)
 //	GET  /api/mods                    mods of the running pack and whether they are excluded (open)
@@ -80,6 +85,8 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /api/command", a.write(a.handleCommand))
 	mux.HandleFunc("GET /api/console", a.write(a.handleConsole))
 	mux.HandleFunc("GET /api/players", a.handlePlayers)
+	mux.HandleFunc("GET /api/metrics", a.handleMetrics)
+	mux.HandleFunc("GET /api/events", a.handleEvents)
 	mux.HandleFunc("GET /api/access", a.handleAccess)
 	mux.HandleFunc("POST /api/access", a.write(a.handleAccessChange))
 	mux.HandleFunc("GET /api/mods", a.handleMods)
@@ -228,7 +235,9 @@ func (a *Agent) start(op string, fn func(context.Context) error, w http.Response
 		defer a.wg.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), operationTimeout)
 		defer cancel()
-		a.finish(op, fn(ctx))
+		err := fn(ctx)
+		a.watch.noteOp(a.now())
+		a.finish(op, err)
 	}()
 	writeHostJSON(w, http.StatusAccepted, map[string]string{"started": op})
 }
@@ -533,4 +542,23 @@ func (a *Agent) handleAccessChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeHostJSON(w, http.StatusOK, map[string]string{"output": out})
+}
+
+func (a *Agent) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	m := a.metrics
+	a.mu.Unlock()
+	writeHostJSON(w, http.StatusOK, m)
+}
+
+func (a *Agent) handleEvents(w http.ResponseWriter, r *http.Request) {
+	since, _ := strconv.Atoi(r.URL.Query().Get("since"))
+	writeHostJSON(w, http.StatusOK, a.watch.since(since))
+}
+
+func (a *Agent) now() time.Time {
+	if a.Host.Now != nil {
+		return a.Host.Now()
+	}
+	return time.Now().UTC()
 }
