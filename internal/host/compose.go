@@ -55,8 +55,10 @@ func JavaImageTag(minecraft string) string {
 // so the file only changes when the settings do.
 func RenderCompose(cfg Config, env map[string]string) string {
 	all := map[string]string{
-		"MEMORY":      cfg.Memory,
-		"ONLINE_MODE": "TRUE",
+		"MEMORY":             cfg.Memory,
+		"ONLINE_MODE":        "TRUE",
+		"ENABLE_RCON":        "true",
+		"RCON_PASSWORD_FILE": "/run/secrets/rcon",
 	}
 	for k, v := range env {
 		all[k] = v
@@ -78,11 +80,14 @@ func RenderCompose(cfg Config, env map[string]string) string {
 	b.WriteString("    tty: true\n")
 	b.WriteString("    ports:\n")
 	fmt.Fprintf(&b, "      - \"%d:25565\"\n", cfg.Port)
+	// RCON stays on this machine: the host agent talks to it, nothing else does.
+	fmt.Fprintf(&b, "      - \"127.0.0.1:%d:25575\"\n", cfg.RCONPort)
 	b.WriteString("    environment:\n")
 	for _, k := range keys {
 		fmt.Fprintf(&b, "      %s: %s\n", k, strconv.Quote(all[k]))
 	}
 	b.WriteString("    volumes:\n")
 	b.WriteString("      - ./data:/data\n")
+	b.WriteString("      - ./rcon.password:/run/secrets/rcon:ro\n")
 	return b.String()
 }

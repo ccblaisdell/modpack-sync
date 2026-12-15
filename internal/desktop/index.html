@@ -119,6 +119,11 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .host-worlds { width: 100%; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .host-world { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
 .host-world-name { font-weight: 600; }
+.host-console { width: 100%; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.host-players { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.host-log { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 260px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); white-space: pre-wrap; word-break: break-word; margin: 0 0 8px; }
+.host-cmd { display: flex; gap: 8px; }
+.host-cmd input { flex: 1; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .empty { color: var(--muted); font-size: 14px; padding: 10px 2px; }
 .meta { color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
 
@@ -392,6 +397,14 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     </div>
     <div id="host-list"></div>
     <p class="empty hidden" id="host-empty"></p>
+    <div class="host-console hidden" id="host-console">
+      <div class="host-players" id="hc-players"></div>
+      <pre class="host-log" id="hc-log"></pre>
+      <div class="host-cmd">
+        <input id="hc-input" type="text" maxlength="1000" aria-label="Server command" placeholder="Server command, for example: say Dinner in 5 minutes">
+        <button type="button" id="hc-send">Send</button>
+      </div>
+    </div>
     <div class="host-run hidden" id="host-run">
       <label>Pack <select id="host-pack"></select></label>
       <button type="button" id="host-run-btn">Run on the server</button>
@@ -1683,10 +1696,109 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       else loadWorlds(h.host_id);
     });
     btns.push(toggle);
+    var conCache = consoleCache[h.host_id];
+    var conToggle = el("button", { type: "button", class: "secondary", text: conCache && conCache.open ? "Hide console" : "Console" });
+    conToggle.addEventListener("click", function () {
+      if (conCache && conCache.open) { delete consoleCache[h.host_id]; renderServer(lastState); }
+      else loadConsole(h.host_id);
+    });
+    btns.push(conToggle);
     var card = el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
     if (cache && cache.open) card.appendChild(worldsPanel(h, canAct && !h.busy));
     return card;
   }
+
+  // ---- console: the server log and commands. Open consoles refresh with the page.
+
+  var consoleCache = {};   // host_id -> {open, text, players, error, reply}
+  var consoleDraft = {};   // host_id -> text typed in the command box, kept across redraws
+
+  function loadConsole(hostId) {
+    var prev = consoleCache[hostId] || {};
+    consoleCache[hostId] = { open: true, text: prev.text || "", players: prev.players, error: "", reply: prev.reply || "" };
+    return Promise.all([
+      api("/api/host/console?host_id=" + encodeURIComponent(hostId) + "&lines=300"),
+      api("/api/host/players?host_id=" + encodeURIComponent(hostId))
+    ]).then(function (res) {
+      var c = consoleCache[hostId];
+      if (!c) return;
+      c.text = res[0].text;
+      c.players = res[1];
+      c.error = "";
+      renderServer(lastState);
+    }).catch(function (e) {
+      var c = consoleCache[hostId];
+      if (!c) return;
+      c.error = e.message;
+      renderServer(lastState);
+    });
+  }
+
+  function refreshConsoles() {
+    Object.keys(consoleCache).forEach(function (id) {
+      if (consoleCache[id] && consoleCache[id].open) loadConsole(id);
+    });
+  }
+
+  function sendCommand(h, cmd) {
+    cmd = cmd.trim();
+    if (!cmd) return;
+    if (/^stop\b/i.test(cmd) && !window.confirm("Stop the server? Players are disconnected and the server stays down until you start it.")) return;
+    consoleDraft[h.host_id] = "";
+    $("hc-input").value = "";
+    api("/api/host/command", { host_id: h.host_id, command: cmd }).then(function (res) {
+      var c = consoleCache[h.host_id];
+      if (c) c.reply = "> " + cmd + "\n" + (res.output || "(no reply)");
+      loadConsole(h.host_id);
+    }).catch(function (e) {
+      toast(e.message);
+    });
+  }
+
+  // renderConsole updates the one console section in place. Its command box is
+  // never rebuilt, so typing is not interrupted by the periodic refresh.
+  function renderConsole(state) {
+    var hosts = state.hosts || [];
+    var open = null;
+    hosts.forEach(function (h) { if (!open && consoleCache[h.host_id] && consoleCache[h.host_id].open) open = h; });
+    var box = $("host-console");
+    if (!open) { box.classList.add("hidden"); return; }
+    box.classList.remove("hidden");
+    var c = consoleCache[open.host_id];
+    var canAct = !!state.can_publish && open.online;
+    var p = c.players;
+    var who = !p ? "Players: …" : p.count === 0 ? "Nobody online." : "Online (" + p.count + "): " + p.players.join(", ");
+    $("hc-players").textContent = c.error ? "Cannot reach the server: " + c.error : who;
+    var log = $("hc-log");
+    var atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+    var text = (c.reply ? c.reply + "\n\n" : "") + (c.text || "");
+    if (log.textContent !== text) {
+      log.textContent = text;
+      if (atBottom || !log.dataset.shown) log.scrollTop = log.scrollHeight;
+      log.dataset.shown = "1";
+    }
+    var input = $("hc-input");
+    if (input.dataset.host !== open.host_id) {
+      input.dataset.host = open.host_id;
+      input.value = consoleDraft[open.host_id] || "";
+    }
+    input.disabled = !canAct;
+    $("hc-send").disabled = !canAct;
+  }
+
+  $("hc-input").addEventListener("input", function () {
+    var id = this.dataset.host;
+    if (id) consoleDraft[id] = this.value;
+  });
+  $("hc-input").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && this.dataset.host) {
+      sendCommand({ host_id: this.dataset.host }, this.value);
+    }
+  });
+  $("hc-send").addEventListener("click", function () {
+    var input = $("hc-input");
+    if (input.dataset.host) sendCommand({ host_id: input.dataset.host }, input.value);
+  });
 
   // ---- worlds on the host. The list is fetched when opened and after each change, not on every refresh.
 
@@ -1822,6 +1934,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     var show = canAct && hosts.length > 0 && (state.packs || []).length > 0;
     $("host-run").classList.toggle("hidden", !show);
     $("host-run-btn").disabled = !show || hosts.some(function (h) { return !!h.busy; });
+    renderConsole(state);
     var up = canAct && hosts.length > 0;
     $("host-upload").classList.toggle("hidden", !up);
     if (up) {
@@ -1857,6 +1970,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       canPublish = !!state.can_publish;
       renderBanner(state);
       render();
+      refreshConsoles();
     }).catch(function (e) {
       var conn = $("conn");
       conn.textContent = "Offline";

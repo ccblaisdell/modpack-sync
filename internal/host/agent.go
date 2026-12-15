@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,9 @@ type Agent struct {
 //	POST /api/worlds/{name}/activate  switch to a saved world (token)
 //	GET  /api/worlds/{name}/download  zip of a saved world (open)
 //	GET  /api/backups                 backup archives (open)
+//	POST /api/command {command}       run a server console command, returns the reply (token)
+//	GET  /api/console?lines=N         recent server log (token)
+//	GET  /api/players                 players online (open)
 //
 // Writes return 202 while the operation runs in the background, or 409 if another is running.
 func (a *Agent) Handler() http.Handler {
@@ -69,6 +73,9 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /api/worlds/{name}/activate", a.write(a.handleActivate))
 	mux.HandleFunc("GET /api/worlds/{name}/download", a.handleDownload)
 	mux.HandleFunc("GET /api/backups", a.handleBackups)
+	mux.HandleFunc("POST /api/command", a.write(a.handleCommand))
+	mux.HandleFunc("GET /api/console", a.write(a.handleConsole))
+	mux.HandleFunc("GET /api/players", a.handlePlayers)
 	return mux
 }
 
@@ -420,4 +427,43 @@ func (a *Agent) CheckToken() error {
 		return ErrNoToken
 	}
 	return nil
+}
+
+func (a *Agent) handleCommand(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Command string `json:"command"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	out, err := a.Host.Command(r.Context(), req.Command)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrNotRunning) {
+			status = http.StatusConflict
+		}
+		writeHostError(w, status, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]string{"output": out})
+}
+
+func (a *Agent) handleConsole(w http.ResponseWriter, r *http.Request) {
+	lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))
+	text, err := a.Host.Console(r.Context(), lines)
+	if err != nil {
+		writeHostError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]string{"text": text})
+}
+
+func (a *Agent) handlePlayers(w http.ResponseWriter, r *http.Request) {
+	names, err := a.Host.Players(r.Context())
+	if err != nil {
+		writeHostError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]any{"count": len(names), "players": names})
 }
