@@ -65,7 +65,7 @@ Both flags are saved in `config.json`. If you leave them out on a later run, the
 
 PCs that control the Minecraft host (Start, worlds, console, settings) also need `host_token` in `config.json`. The host token is separate from the publish token, and it is kept on the host machine (see [docs/HOST.md](docs/HOST.md)). Without it, host actions in the app fail with "this PC has no host token".
 
-The PC also pins each host's address in `config.json` under `host_urls` (host ID to URL). The first time it sees a host, it saves the address the Pack Share server gives. After that, it sends the host token only to that address, and refuses to contact the host if the server reports a different one (the error says "moved from ... to ..."). If a host really moves, change its entry in `host_urls`:
+The PC also pins each host's address in `config.json` under `host_urls` (host ID to URL). The first time it sees a host, it saves the address the Pack Share server gives. After that, it sends the host token only to that address, and refuses to contact the host if the server reports a different one (the error says "moved from ... to ..."). If a host really moves, change its entry in `host_urls`, then restart Pack Share (it reads `config.json` only at startup):
 
 ```json
 {

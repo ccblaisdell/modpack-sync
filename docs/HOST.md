@@ -91,7 +91,7 @@ packshare-host-bin sync --root ROOT --server http://PACK_SHARE_SERVER:8765 --pac
 
 The host token is the only thing that lets a PC change the server, so keep it out of shared folders. To rotate it, write a new `host-token`, restart the host service, and update `host_token` on each PC. A PC with the old value gets "missing or wrong token" until it is updated.
 
-Each control PC also pins the host's address in its `config.json` under `host_urls` (host ID to URL). The PC saves the address the Pack Share server gives the first time it sees the host, and then sends the host token only to that address. If the host moves, the PC reports "moved from ... to ..." and refuses to connect. If the move is expected, edit that host's entry in `host_urls` on the PC.
+Each control PC also pins the host's address in its `config.json` under `host_urls` (host ID to URL). The PC saves the address the Pack Share server gives the first time it sees the host, and then sends the host token only to that address. If the host moves, the PC reports "moved from ... to ..." and refuses to connect. If the move is expected, edit that host's entry in `host_urls` on the PC, then restart Pack Share there. The app reads `config.json` only at startup, which also applies to `host_token`.
 
 On Windows, a `config.json` without a byte-order mark is preferred. The app now accepts one with a BOM, but writing without it avoids the question. PowerShell's `Set-Content -Encoding UTF8` adds a BOM on Windows PowerShell 5.
 
@@ -152,4 +152,4 @@ Only one operation runs at a time. A second write returns 409 with the running o
 - **Sync fails after the download**: the host restores the previous version when the server does not come up healthy. Check `docker logs packshare-mc` and the host's log (`journalctl --user -u packshare-host`).
 - **No gauges or events**: the first sample arrives about 30 seconds after the host starts.
 - **Stop or Restart hangs**: a paused server ignores the stop signal until it is woken, so the host wakes it first. A stop can take up to 2 minutes while the world saves, because the container waits `stop_grace_period` before Docker kills it.
-- **"X moved from ... to ..."** in the app: the host's registry address differs from the `host_urls` pin on this PC. If the move is expected, update `host_urls` in the PC's `config.json`. Otherwise, check the host's address first, since the host token goes only to the pinned address.
+- **"X moved from ... to ..."** in the app: the host's registry address differs from the `host_urls` pin on this PC. If the move is expected, update `host_urls` in the PC's `config.json` and restart Pack Share. Otherwise, check the host's address first, since the host token goes only to the pinned address.
