@@ -15,6 +15,10 @@ type State struct {
 	Version   int       `json:"version,omitempty"`
 	Name      string    `json:"name,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	// World is the folder the server runs. Empty means the default, "world".
+	World string `json:"world,omitempty"`
+	// Env is the itzg environment for the running pack, without LEVEL.
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // LoadState reads the state file. A missing file is an empty state.

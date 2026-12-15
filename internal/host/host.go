@@ -67,9 +67,11 @@ func (h *Host) now() time.Time {
 }
 
 // Sync makes packID version (0 means the latest) the pack the server runs. The
-// new files are downloaded while the old server keeps running. Only then is the
-// server stopped, the synced folders are swapped, and the server is started.
-// If the download fails, nothing changes.
+// new files are downloaded while the old server keeps running. Then the server
+// stops, the running world is saved, the synced folders are swapped, and the
+// server starts. When the pack changes, its world is saved under the old pack and
+// the new pack starts with its most recent saved world, or a new world. If the
+// download fails, nothing changes.
 func (h *Host) Sync(ctx context.Context, packID string, version int) (State, error) {
 	var m manifest.Manifest
 	var err error
@@ -92,30 +94,43 @@ func (h *Host) Sync(ctx context.Context, packID string, version int) (State, err
 	if err != nil {
 		return State{}, err
 	}
+	prev, err := LoadState(h.stateFile())
+	if err != nil {
+		return State{}, err
+	}
 
 	staged, err := Stage(ctx, h.dataDir(), m, h.Source, ex)
 	if err != nil {
 		return State{}, fmt.Errorf("download %s v%d: %w", packID, m.Version, err)
 	}
 
-	if h.composeExists() {
-		if _, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "compose", "-f", h.composeFile(), "stop"); err != nil {
+	if err := h.stopServer(ctx); err != nil {
+		staged.Discard()
+		return State{}, fmt.Errorf("stop server: %w", err)
+	}
+	changed := prev.PackID != packID
+	if changed {
+		if err := h.retire(prev); err != nil {
 			staged.Discard()
-			return State{}, fmt.Errorf("stop server: %w", err)
+			return State{}, fmt.Errorf("save current world: %w", err)
 		}
 	}
 	if err := staged.Commit(h.dataDir()); err != nil {
 		return State{}, fmt.Errorf("swap files: %w", err)
 	}
 
-	if err := os.WriteFile(h.composeFile(), []byte(RenderCompose(h.Cfg, env)), 0o644); err != nil {
-		return State{}, err
+	s := State{PackID: m.PackID, Version: m.Version, Name: m.Name, UpdatedAt: h.now(), Env: env}
+	if changed {
+		s.World = h.pickWorld(packID)
+		if s.World != "" {
+			if err := replaceTree(filepath.Join(h.packWorlds(packID), s.World), h.liveWorld(activeLevel(s))); err != nil {
+				return State{}, fmt.Errorf("load world %s: %w", s.World, err)
+			}
+		}
+	} else {
+		s.World = prev.World
 	}
-	s := State{PackID: m.PackID, Version: m.Version, Name: m.Name, UpdatedAt: h.now()}
-	if err := SaveState(h.stateFile(), s); err != nil {
-		return State{}, err
-	}
-	if _, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "compose", "-f", h.composeFile(), "up", "-d"); err != nil {
+	if err := h.commitRunning(ctx, s); err != nil {
 		return s, fmt.Errorf("start server: %w", err)
 	}
 	return s, nil
@@ -130,13 +145,16 @@ func (h *Host) Start(ctx context.Context) error {
 	return err
 }
 
-// Stop stops the container. The pack and its files stay in place.
+// Stop stops the container and saves the running world. The pack and its files stay in place.
 func (h *Host) Stop(ctx context.Context) error {
-	if !h.composeExists() {
-		return nil
+	if err := h.stopServer(ctx); err != nil {
+		return err
 	}
-	_, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "compose", "-f", h.composeFile(), "stop")
-	return err
+	s, err := LoadState(h.stateFile())
+	if err != nil {
+		return err
+	}
+	return h.saveActive(s)
 }
 
 // Status reports the recorded pack and the container's state.

@@ -53,6 +53,10 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("POST /api/sync-now", h.guard(h.syncNow))
 	h.mux.HandleFunc("POST /api/request-publish", h.guard(h.requestPublish))
 	h.mux.HandleFunc("POST /api/host/action", h.guard(h.hostAction))
+	h.mux.HandleFunc("GET /api/host/worlds", h.hostWorlds)
+	h.mux.HandleFunc("POST /api/host/activate", h.guard(h.hostActivate))
+	h.mux.HandleFunc("POST /api/host/upload", h.guard(h.hostUpload))
+	h.mux.HandleFunc("GET /api/local-worlds", h.localWorlds)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.hosts[r.Host] {
 			http.Error(w, "unknown host", http.StatusForbidden)
@@ -163,6 +167,56 @@ func (h *uiHandler) reveal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) hostWorlds(w http.ResponseWriter, r *http.Request) {
+	res, err := h.svc.HostWorldList(r.Context(), r.URL.Query().Get("host_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *uiHandler) hostActivate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostID string `json:"host_id"`
+		World  string `json:"world"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.HostActivate(r.Context(), req.HostID, req.World); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) hostUpload(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostID   string `json:"host_id"`
+		Instance string `json:"instance"`
+		World    string `json:"world"`
+		Name     string `json:"name"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.HostUploadWorld(r.Context(), req.HostID, req.Instance, req.World, req.Name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) localWorlds(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.LocalWorlds(r.URL.Query().Get("instance"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 func (h *uiHandler) hostAction(w http.ResponseWriter, r *http.Request) {

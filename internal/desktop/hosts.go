@@ -1,17 +1,25 @@
 package desktop
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/ccblaisdell/modpack-sync/internal/client"
+	"github.com/ccblaisdell/modpack-sync/internal/launcher"
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
 )
 
@@ -19,8 +27,8 @@ import (
 // report about once a minute.
 const hostOnlineFor = 5 * time.Minute
 
-// hostHTTP calls a host's API. Syncs answer at once and run in the background,
-// so this only waits for the request to be accepted.
+// hostHTTP calls a host's API. Commands answer at once and run in the background,
+// so these calls only wait for the request to be accepted.
 var hostHTTP = &http.Client{Timeout: 15 * time.Second}
 
 // HostView is one Minecraft host, for the Server panel.
@@ -35,6 +43,7 @@ type HostView struct {
 	PackID    string    `json:"pack_id,omitempty"`
 	PackName  string    `json:"pack_name,omitempty"`
 	Version   int       `json:"version,omitempty"`
+	World     string    `json:"world,omitempty"`
 }
 
 func hostViews(recs []client.HostRecord, now time.Time) []HostView {
@@ -51,21 +60,90 @@ func hostViews(recs []client.HostRecord, now time.Time) []HostView {
 			PackID:    r.PackID,
 			PackName:  r.PackName,
 			Version:   r.Version,
+			World:     r.World,
 		})
 	}
 	return out
 }
 
-// HostAction sends one command to a host that the Pack Share server lists. The
-// UI names the host by ID; the URL and the publish token are never taken from
-// the request. op is "sync", "start", "stop" or "restart".
-func (s *Service) HostAction(ctx context.Context, hostID, op, packID string, version int) error {
-	if s.opts.Config.PublishToken == "" {
-		return errors.New("this PC has no publish token; add publish_token to config.json")
-	}
+// HostWorld is one saved world on a host.
+type HostWorld struct {
+	Name     string    `json:"name"`
+	Size     int64     `json:"size_bytes"`
+	Modified time.Time `json:"modified"`
+	Active   bool      `json:"active"`
+}
+
+// HostWorlds is a host's saved worlds.
+type HostWorlds struct {
+	PackID string      `json:"pack_id"`
+	Active string      `json:"active"`
+	Worlds []HostWorld `json:"worlds"`
+}
+
+// hostTarget finds an online host that the Pack Share server lists. The UI names
+// the host by ID; its URL is never taken from the request.
+func (s *Service) hostTarget(ctx context.Context, hostID string) (client.HostRecord, error) {
 	if !manifest.ValidPackID(hostID) {
-		return errors.New("host ID is not valid")
+		return client.HostRecord{}, errors.New("host ID is not valid")
 	}
+	recs, err := s.cli.ListHosts(ctx)
+	if err != nil {
+		return client.HostRecord{}, errors.New("cannot reach the Pack Share server")
+	}
+	for _, r := range recs {
+		if r.HostID != hostID {
+			continue
+		}
+		if time.Since(r.LastSeen) >= hostOnlineFor {
+			return r, fmt.Errorf("%s is offline", r.Name)
+		}
+		if !strings.HasPrefix(r.URL, "http://") && !strings.HasPrefix(r.URL, "https://") {
+			return r, fmt.Errorf("%s has a bad address", r.Name)
+		}
+		return r, nil
+	}
+	return client.HostRecord{}, fmt.Errorf("no host named %q", hostID)
+}
+
+// callHost sends one request to a host and returns its response. Writes carry the
+// publish token; reads do not. The caller closes the response body.
+func (s *Service) callHost(ctx context.Context, rec client.HostRecord, method, path string, body io.Reader, contentType string, write bool, cli *http.Client) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(rec.URL, "/")+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if write {
+		if s.opts.Config.PublishToken == "" {
+			return nil, errors.New("this PC has no publish token; add publish_token to config.json")
+		}
+		req.Header.Set("Authorization", "Bearer "+s.opts.Config.PublishToken)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%s did not answer: %v", rec.Name, err)
+	}
+	return resp, nil
+}
+
+// hostError turns a non-2xx host response into an error with the host's message.
+func hostError(rec client.HostRecord, resp *http.Response) error {
+	var msg struct {
+		Error string `json:"error"`
+	}
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	if json.Unmarshal(data, &msg) != nil || msg.Error == "" {
+		msg.Error = fmt.Sprintf("status %d", resp.StatusCode)
+	}
+	return fmt.Errorf("%s: %s", rec.Name, msg.Error)
+}
+
+// HostAction sends one command to a host. op is "sync", "start", "stop", "restart"
+// or "activate". "sync" runs packID at version; "activate" switches to world.
+func (s *Service) HostAction(ctx context.Context, hostID, op, packID string, version int) error {
 	var path string
 	var body []byte
 	switch op {
@@ -83,47 +161,169 @@ func (s *Service) HostAction(ctx context.Context, hostID, op, packID string, ver
 	default:
 		return fmt.Errorf("unknown host action %q", op)
 	}
-
-	recs, err := s.cli.ListHosts(ctx)
-	if err != nil {
-		return errors.New("cannot reach the Pack Share server")
-	}
-	var rec *client.HostRecord
-	for i := range recs {
-		if recs[i].HostID == hostID {
-			rec = &recs[i]
-		}
-	}
-	if rec == nil {
-		return fmt.Errorf("no host named %q", hostID)
-	}
-	if time.Since(rec.LastSeen) >= hostOnlineFor {
-		return fmt.Errorf("%s is offline", rec.Name)
-	}
-	if !strings.HasPrefix(rec.URL, "http://") && !strings.HasPrefix(rec.URL, "https://") {
-		return fmt.Errorf("%s has a bad address", rec.Name)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(rec.URL, "/")+path, bytes.NewReader(body))
+	rec, err := s.hostTarget(ctx, hostID)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+s.opts.Config.PublishToken)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := hostHTTP.Do(req)
+	resp, err := s.callHost(ctx, rec, http.MethodPost, path, bytes.NewReader(body), "application/json", true, hostHTTP)
 	if err != nil {
-		return fmt.Errorf("%s did not answer: %v", rec.Name, err)
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusAccepted {
 		return nil
 	}
-	var msg struct {
-		Error string `json:"error"`
+	return hostError(rec, resp)
+}
+
+// HostActivate switches the host to a saved world of its running pack.
+func (s *Service) HostActivate(ctx context.Context, hostID, world string) error {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return err
 	}
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-	if json.Unmarshal(data, &msg) != nil || msg.Error == "" {
-		msg.Error = fmt.Sprintf("status %d", resp.StatusCode)
+	resp, err := s.callHost(ctx, rec, http.MethodPost, "/api/worlds/"+url.PathEscape(world)+"/activate", nil, "", true, hostHTTP)
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("%s: %s", rec.Name, msg.Error)
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusAccepted {
+		return nil
+	}
+	return hostError(rec, resp)
+}
+
+// HostWorldList returns a host's saved worlds.
+func (s *Service) HostWorldList(ctx context.Context, hostID string) (HostWorlds, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return HostWorlds{}, err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/worlds", nil, "", false, hostHTTP)
+	if err != nil {
+		return HostWorlds{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return HostWorlds{}, hostError(rec, resp)
+	}
+	var out HostWorlds
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return HostWorlds{}, err
+	}
+	if out.Worlds == nil {
+		out.Worlds = []HostWorld{}
+	}
+	return out, nil
+}
+
+// LocalWorlds lists the worlds in an instance's saves folder: folders with a level.dat.
+func (s *Service) LocalWorlds(instanceKey string) ([]string, error) {
+	inst, err := launcher.Find(s.opts.Launchers(), instanceKey)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(filepath.Join(inst.Dir, "saves"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(inst.Dir, "saves", e.Name(), "level.dat")); err == nil {
+			out = append(out, e.Name())
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// HostUploadWorld sends a world from one of this PC's instances to a host. The
+// world is zipped as it streams, so nothing is written to disk on this PC. The
+// host saves it under name; an existing world of that name is not replaced.
+func (s *Service) HostUploadWorld(ctx context.Context, hostID, instanceKey, world, name string) error {
+	if s.opts.Config.PublishToken == "" {
+		return errors.New("this PC has no publish token; add publish_token to config.json")
+	}
+	inst, err := launcher.Find(s.opts.Launchers(), instanceKey)
+	if err != nil {
+		return err
+	}
+	if running, err := s.opts.Running(inst.Dir); err == nil && running {
+		return errors.New("close Minecraft before uploading a world from it")
+	}
+	src := filepath.Join(inst.Dir, "saves", world)
+	if _, err := os.Stat(filepath.Join(src, "level.dat")); err != nil {
+		return fmt.Errorf("%s is not a world in %s", world, inst.Name)
+	}
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return err
+	}
+
+	pr, pw := io.Pipe()
+	go func() { pw.CloseWithError(zipWorldTo(pw, src, name)) }()
+	// Uploads can be large, so this client has no timeout; the request context still applies.
+	resp, err := s.callHost(ctx, rec, http.MethodPut, "/api/worlds/"+url.PathEscape(name), pr, "application/zip", true, &http.Client{})
+	if err != nil {
+		pr.CloseWithError(err)
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusCreated {
+		return nil
+	}
+	return hostError(rec, resp)
+}
+
+// zipWorldTo writes the world folder src to w as a zip, with entries under prefix/.
+// Symlinks are skipped.
+func zipWorldTo(w io.Writer, src, prefix string) error {
+	zw := zip.NewWriter(w)
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		if d.IsDir() {
+			if rel == "." {
+				return nil
+			}
+			_, err := zw.Create(path.Join(prefix, filepath.ToSlash(rel)) + "/")
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		hdr, err := zip.FileInfoHeader(info)
+		if err != nil {
+			return err
+		}
+		hdr.Name = path.Join(prefix, filepath.ToSlash(rel))
+		hdr.Method = zip.Deflate
+		fw, err := zw.CreateHeader(hdr)
+		if err != nil {
+			return err
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		_, err = io.Copy(fw, in)
+		return err
+	})
+	if cerr := zw.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
