@@ -1,6 +1,6 @@
 # Pack Share: design and status
 
-Status as of 2026-12-16. For setup and operation, see [README.md](../README.md) (PCs and the Pi server) and [HOST.md](HOST.md) (the Minecraft host).
+Status as of 2026-12-16. For setup and operation, see [README.md](../README.md) (PCs and the home server) and [HOST.md](HOST.md) (the Minecraft host).
 
 ## Goal
 
@@ -12,9 +12,9 @@ A family shares modpacks and plays on one home Minecraft server.
 ## Constraints and decisions
 
 - **No Prism Launcher.** The family uses the Modrinth App and the CurseForge App. Prism was used only by the retired v1.
-- **The Raspberry Pi is the always-on store.** Home Assistant runs the Pack Share server as a local add-on. PCs may be off.
+- **A home server is the always-on store.** The Pack Share server runs there as a systemd user service, next to the Minecraft host. Home Assistant keeps a read-only replica as a backup. PCs may be off.
 - **Publishing is manual.** Work in progress never leaves the builder's PC.
-- **The Minecraft server runs on a separate home machine** (the "host"), in a Docker container (itzg/minecraft-server). The host pulls packs from the Pi, so the same file hashes are used everywhere.
+- **The Minecraft server runs on a separate home machine** (the "host"), in a Docker container (itzg/minecraft-server). The host pulls packs from the home server, so the same file hashes are used everywhere.
 - **Only one server, one pack at a time.** Switching packs saves the running world under the old pack first.
 - **Client-only mods are chosen per pack** on the host. Nothing is detected automatically yet.
 - **Packs follow new versions by default.** A pack can be pinned. A bad update rolls back to the previous version and is not retried until a newer version is published.
@@ -24,8 +24,9 @@ A family shares modpacks and plays on one home Minecraft server.
 
 ## Components
 
-### Pack Share server (Home Assistant add-on on the Pi)
-- Stores published packs by SHA-256 under `/share/packshare/`, so a new version uploads only the files the Pi does not already have.
+### Pack Share server (home server, with a Home Assistant replica)
+- Runs as a systemd user service on the home server. Stores published packs by SHA-256 in its data folder, so a new version uploads only the files the server does not already have.
+- Home Assistant runs the same server as a read-only replica (the add-on with `replica_of`). It mirrors the main server every 5 minutes and refuses writes with 503. It is a backup, and PCs fall back to it.
 - HTTP API: list packs, read manifests and blobs (open on the LAN), publish and unshare (publish token), the host registry, and PC inventories for the mod list shown to other PCs.
 - Notifications go to PCs through the app, not phones.
 
@@ -36,12 +37,13 @@ A family shares modpacks and plays on one home Minecraft server.
 
 ### Minecraft host (`packshare-host`, Linux)
 - One Go binary that runs as a user service with the Docker container and an HTTP API on port 8766.
-- Syncs a pack from the Pi into `data/`, swaps files safely, and records the running pack in `state.json`.
+- Syncs a pack from the Pack Share server into `data/`, swaps files safely, and records the running pack in `state.json`.
 - Worlds, backups, restore, daily restart, auto-pause, auto-follow with rollback, metrics and alerts, settings, RCON console. Details in [HOST.md](HOST.md).
 
 ## What is built
 
 - Publish, sync, unshare, and the PC app's window and notifications.
+- The pack store moved from the Home Assistant add-on to a home server, with a copy of the store, the token and a check of file counts and hashes. The add-on is now a read-only replica.
 - Host: packs and version swaps, worlds (save on stop and switch, upload, download, backups before switches), restore as a new world, daily scheduled backups, the console over RCON, whitelist, operators and bans, `server.properties` editor, mod exclusions, crash reports, daily restart, auto-pause, auto-follow with rollback and pinning, metrics and alerts (unexpected stop, restart loop, join and leave, low disk, host offline).
 - Host file cache. Pack files are kept by SHA-256 under `cache/`. A re-sync of the same version downloads nothing. A version the host has run before, including a rollback, installs from the cache and the saved manifest, so it works while the Pack Share server is down. Unused files are pruned after each successful sync.
 - The old v1 `modpack-sync` has been retired from the family PCs.
