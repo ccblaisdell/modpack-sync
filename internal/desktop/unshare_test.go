@@ -45,14 +45,14 @@ func TestUnsharePublisherCopyNoticeOnce(t *testing.T) {
 	dir := filepath.Join(r.subCF, "Skyblock")
 
 	// The publisher unshares from the window. Its own copy gets the same treatment.
-	r.notes = nil
+	r.clearNotes()
 	if _, err := r.svc.Unshare(r.ctx, id); err != nil {
 		t.Fatalf("Unshare: %v", err)
 	}
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
 	if n := r.contains(unsharedNotice); n != 1 {
-		t.Fatalf("unshared notices = %d, notes %q", n, r.notes)
+		t.Fatalf("unshared notices = %d, notes %q", n, r.notesSnapshot())
 	}
 	assertUnsharedMarker(t, dir, id)
 	if got, err := os.ReadFile(filepath.Join(dir, "mods", "create.jar")); err != nil || string(got) != "create v1" {
@@ -65,7 +65,7 @@ func TestUnsharePublisherCopyNoticeOnce(t *testing.T) {
 		r.svc.notifyWG.Wait()
 	}
 	if n := r.contains("no longer shared"); n != 1 {
-		t.Fatalf("notice repeated: %q", r.notes)
+		t.Fatalf("notice repeated: %q", r.notesSnapshot())
 	}
 
 	// The UI shows the copy as no longer shared, and no pack is listed.
@@ -111,11 +111,11 @@ func TestUnsharedNoticeWaitsForServer(t *testing.T) {
 
 	// This PC cannot reach the list of unshared packs: nothing changes.
 	r.unsharedDown = true
-	r.notes = nil
+	r.clearNotes()
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
-	if len(r.notes) != 0 {
-		t.Fatalf("notices while the server is down: %q", r.notes)
+	if len(r.notesSnapshot()) != 0 {
+		t.Fatalf("notices while the server is down: %q", r.notesSnapshot())
 	}
 	if st, _, _ := pack.ReadState(dir); st.PackID != id {
 		t.Fatalf("marker changed while the server was down: pack_id %q", st.PackID)
@@ -128,7 +128,7 @@ func TestUnsharedNoticeWaitsForServer(t *testing.T) {
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
 	if n := r.contains(unsharedNotice); n != 1 {
-		t.Fatalf("unshared notices = %d, notes %q", n, r.notes)
+		t.Fatalf("unshared notices = %d, notes %q", n, r.notesSnapshot())
 	}
 	assertUnsharedMarker(t, dir, id)
 }
@@ -145,11 +145,11 @@ func TestReusedPackIDIsNotStripped(t *testing.T) {
 
 	// The publisher shares the same ID again before this PC syncs.
 	r.publishCF("Skyblock", "again", map[string]string{"mods/create.jar": "create v1"})
-	r.notes = nil
+	r.clearNotes()
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
 	if n := r.contains("no longer shared"); n != 0 {
-		t.Fatalf("re-shared pack was marked unshared: %q", r.notes)
+		t.Fatalf("re-shared pack was marked unshared: %q", r.notesSnapshot())
 	}
 	if st, _, _ := pack.ReadState(filepath.Join(r.subCF, "Skyblock")); st.PackID != id {
 		t.Fatalf("pack_id = %q, want %q", st.PackID, id)

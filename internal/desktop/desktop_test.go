@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -39,6 +40,8 @@ type rig struct {
 	uiHost string
 	svc    *Service
 
+	// notesMu guards notes, which the notifier writes from its own goroutine.
+	notesMu    sync.Mutex
 	notes      []string
 	minecraft  bool // Minecraft is running
 	appRunning bool // Modrinth App is running
@@ -105,7 +108,7 @@ func newRig(t *testing.T) *rig {
 		if title != NotifyTitle {
 			t.Errorf("notification title = %q", title)
 		}
-		r.notes = append(r.notes, body)
+		r.appendNote(body)
 		return nil
 	})
 	r.svc = New(Options{
@@ -220,7 +223,7 @@ func (r *rig) pretendImported(name string, packID string, version int) string {
 
 func (r *rig) contains(substr string) int {
 	n := 0
-	for _, note := range r.notes {
+	for _, note := range r.notesSnapshot() {
 		if strings.Contains(note, substr) {
 			n++
 		}
@@ -236,11 +239,11 @@ func TestNotificationsForInstallWaitAndUpdate(t *testing.T) {
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
 	if r.contains("Skyblock v1 installed: first") != 1 {
-		t.Fatalf("install notices = %q", r.notes)
+		t.Fatalf("install notices = %q", r.notesSnapshot())
 	}
 
 	// A new version while Minecraft is open: one waiting notice, however many passes run.
-	r.notes = nil
+	r.clearNotes()
 	r.minecraft = true
 	mods["mods/create.jar"] = "create v2"
 	r.publishCF("Skyblock", "second", mods)
@@ -249,7 +252,7 @@ func TestNotificationsForInstallWaitAndUpdate(t *testing.T) {
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
 	if n := r.contains("Skyblock v2 will install after you close Minecraft"); n != 1 {
-		t.Fatalf("waiting notices = %d, notes %q", n, r.notes)
+		t.Fatalf("waiting notices = %d, notes %q", n, r.notesSnapshot())
 	}
 
 	// Minecraft closed: the update installs and says so.
@@ -257,7 +260,7 @@ func TestNotificationsForInstallWaitAndUpdate(t *testing.T) {
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
 	if r.contains("Skyblock v2 installed: second") != 1 {
-		t.Fatalf("update notices = %q", r.notes)
+		t.Fatalf("update notices = %q", r.notesSnapshot())
 	}
 }
 
@@ -274,12 +277,12 @@ func TestModrinthShellNoticeOnceThenPoke(t *testing.T) {
 		t.Fatalf("shell not written: %v", err)
 	}
 	if r.contains("Vanilla Plus is ready to add to Modrinth: open Pack Share") != 1 {
-		t.Fatalf("shell notices = %q", r.notes)
+		t.Fatalf("shell notices = %q", r.notesSnapshot())
 	}
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
 	if r.contains("ready to add to Modrinth") != 1 {
-		t.Fatalf("shell notice repeated: %q", r.notes)
+		t.Fatalf("shell notice repeated: %q", r.notesSnapshot())
 	}
 
 	// The user imports it; the next version updates the instance while the
@@ -289,7 +292,7 @@ func TestModrinthShellNoticeOnceThenPoke(t *testing.T) {
 	r.svc.pass(r.ctx)
 	r.svc.notifyWG.Wait()
 	if r.contains("Vanilla Plus v2 installed: added x2") != 1 {
-		t.Fatalf("modrinth update notices = %q", r.notes)
+		t.Fatalf("modrinth update notices = %q", r.notesSnapshot())
 	}
 	if got := r.svc.poker.Pending(); len(got) != 1 || got[0] != dir {
 		t.Fatalf("pending pokes = %v, want [%s]", got, dir)
@@ -451,4 +454,25 @@ func TestRevealOnlyInsideImports(t *testing.T) {
 			t.Errorf("Reveal(%q) allowed", path)
 		}
 	}
+}
+
+// appendNote records a notification body; the notifier calls it from a goroutine.
+func (r *rig) appendNote(body string) {
+	r.notesMu.Lock()
+	defer r.notesMu.Unlock()
+	r.notes = append(r.notes, body)
+}
+
+// notesSnapshot returns a copy of the notification bodies seen so far.
+func (r *rig) notesSnapshot() []string {
+	r.notesMu.Lock()
+	defer r.notesMu.Unlock()
+	return append([]string(nil), r.notes...)
+}
+
+// clearNotes forgets the notification bodies seen so far.
+func (r *rig) clearNotes() {
+	r.notesMu.Lock()
+	defer r.notesMu.Unlock()
+	r.notes = nil
 }
