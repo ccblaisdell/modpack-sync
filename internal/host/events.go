@@ -1,7 +1,15 @@
 package host
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -18,6 +26,11 @@ type Event struct {
 
 const (
 	maxEvents = 50
+	// The event file is <Root>/events.jsonl. It is rewritten with the newest
+	// logKeep events once it passes logTrimAt lines.
+	eventLogName = "events.jsonl"
+	logTrimAt    = 1000
+	logKeep      = 500
 	// After the host runs an operation, container changes are expected and are not alerts.
 	quietAfterOp = 3 * time.Minute
 	// Restarts this many times within restartWindow is a restart loop.
@@ -42,6 +55,125 @@ type watch struct {
 	lastLoopAlert time.Time
 	players       map[string]bool // who was online at the last sample, while running
 	lastDiskAlert time.Time
+	path          string       // event file; empty means memory only
+	fileLines     int          // lines in path, to know when to trim it
+	log           *slog.Logger // where write errors go; nil means slog.Default
+}
+
+// open loads the event file at path and makes later events append to it. A
+// missing file is an empty feed. IDs continue from the highest ID in the file,
+// so a poller never sees an ID go backwards after a restart. Errors are logged.
+func (w *watch) open(path string, log *slog.Logger) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.path, w.log = path, log
+	events, lines, err := readEventFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		w.logError("read event file", err)
+	}
+	w.fileLines = lines
+	for _, e := range events {
+		if e.ID > w.nextID {
+			w.nextID = e.ID
+		}
+	}
+	if len(events) > maxEvents {
+		events = events[len(events)-maxEvents:]
+	}
+	w.events = events
+	if w.fileLines > logTrimAt {
+		w.trim()
+	}
+}
+
+// readEventFile returns the events in path, skipping lines that do not parse,
+// and the number of lines read.
+func readEventFile(path string) ([]Event, int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	var events []Event
+	lines := 0
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	for sc.Scan() {
+		lines++
+		var e Event
+		if json.Unmarshal(sc.Bytes(), &e) == nil {
+			events = append(events, e)
+		}
+	}
+	return events, lines, sc.Err()
+}
+
+// save appends one event to the event file. Failures are logged and never
+// returned, so a bad disk cannot fail the operation that recorded the event.
+func (w *watch) save(e Event) {
+	if w.path == "" {
+		return
+	}
+	b, err := json.Marshal(e)
+	if err != nil {
+		w.logError("encode event", err)
+		return
+	}
+	f, err := os.OpenFile(w.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		w.logError("open event file", err)
+		return
+	}
+	_, err = f.Write(append(b, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		w.logError("append event", err)
+		return
+	}
+	w.fileLines++
+	if w.fileLines > logTrimAt {
+		w.trim()
+	}
+}
+
+// trim rewrites the event file with its newest logKeep events. The caller holds mu.
+func (w *watch) trim() {
+	events, _, err := readEventFile(w.path)
+	if err != nil {
+		w.logError("read event file for trim", err)
+		return
+	}
+	if len(events) > logKeep {
+		events = events[len(events)-logKeep:]
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	for _, e := range events {
+		if err := enc.Encode(e); err != nil {
+			w.logError("encode event for trim", err)
+			return
+		}
+	}
+	tmp := w.path + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+		w.logError("write event file for trim", err)
+		return
+	}
+	if err := os.Rename(tmp, w.path); err != nil {
+		w.logError("replace event file", err)
+		return
+	}
+	w.fileLines = len(events)
+}
+
+func (w *watch) logError(msg string, err error) {
+	l := w.log
+	if l == nil {
+		l = slog.Default()
+	}
+	l.Error("host events: "+msg, "file", w.path, "err", err)
 }
 
 // noteOp marks the time an operation finished, so the container changes it caused are not alerts.
@@ -138,6 +270,7 @@ func (w *watch) push(e Event) {
 	if len(w.events) > maxEvents {
 		w.events = w.events[len(w.events)-maxEvents:]
 	}
+	w.save(e)
 }
 
 // since returns the events with an ID above id.
@@ -153,9 +286,22 @@ func (w *watch) since(id int) []Event {
 	return out
 }
 
+// OpenEventLog loads the event feed from <Root>/events.jsonl and keeps
+// appending to it. It is safe to call more than once. main calls it before the
+// background loops start, so their events continue the saved IDs.
+func (a *Agent) OpenEventLog() {
+	a.eventOnce.Do(func() {
+		if a.Host == nil || a.Host.Cfg.Root == "" {
+			return
+		}
+		a.watch.open(filepath.Join(a.Host.Cfg.Root, eventLogName), a.logger())
+	})
+}
+
 // MetricsLoop samples the server every interval, keeps the latest sample for
 // GET /api/metrics, and records events. It runs until ctx is done.
 func (a *Agent) MetricsLoop(ctx context.Context, every time.Duration) {
+	a.OpenEventLog()
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
