@@ -32,6 +32,7 @@ type HostReport struct {
 	PackID    string `json:"pack_id,omitempty"`
 	Version   int    `json:"version,omitempty"`
 	PackName  string `json:"pack_name,omitempty"`
+	World     string `json:"world,omitempty"`
 }
 
 // HostRecord is one entry of GET /api/hosts. It is stored as hosts/<host_id>.json.

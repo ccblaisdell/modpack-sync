@@ -114,6 +114,11 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .host-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .host-run { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 12px; }
 .host-run select { min-width: 220px; }
+.host-upload { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin-top: 10px; }
+.host-upload select, .host-upload input { min-width: 180px; }
+.host-worlds { width: 100%; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.host-world { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
+.host-world-name { font-weight: 600; }
 .empty { color: var(--muted); font-size: 14px; padding: 10px 2px; }
 .meta { color: var(--muted); font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
 
@@ -390,6 +395,12 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     <div class="host-run hidden" id="host-run">
       <label>Pack <select id="host-pack"></select></label>
       <button type="button" id="host-run-btn">Run on the server</button>
+    </div>
+    <div class="host-upload hidden" id="host-upload">
+      <label>Upload a world from this PC <select id="up-instance"></select></label>
+      <label>World <select id="up-world"></select></label>
+      <label>Name on the server <input id="up-name" type="text" maxlength="40"></label>
+      <button type="button" id="up-btn">Upload to the server</button>
     </div>
   </section>
 
@@ -1655,6 +1666,7 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       el("span", { class: "conn " + st.cls, text: st.text }),
       el("div", { class: "host-pack", text: h.pack_name ? (h.pack_name + " · v" + h.version) : "No pack yet" })
     ];
+    lines.push(el("div", { class: "host-busy", text: "World: " + (h.world || "world") }));
     if (h.busy) lines.push(el("div", { class: "host-busy", text: "Working: " + h.busy + "…" }));
     if (h.last_error) lines.push(el("div", { class: "host-error", text: "Last error: " + h.last_error }));
     if (!h.online) lines.push(el("div", { class: "host-busy", text: "Last seen " + ago(h.last_seen) }));
@@ -1664,8 +1676,116 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
       b.addEventListener("click", function () { hostAction(h.host_id, op, "", 0); });
       return b;
     });
-    return el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
+    var cache = hostWorldCache[h.host_id];
+    var toggle = el("button", { type: "button", class: "secondary", text: cache && cache.open ? "Hide worlds" : "Worlds" });
+    toggle.addEventListener("click", function () {
+      if (cache && cache.open) { delete hostWorldCache[h.host_id]; renderServer(lastState); }
+      else loadWorlds(h.host_id);
+    });
+    btns.push(toggle);
+    var card = el("div", { class: "host-card" }, [el("div", null, lines), el("div", { class: "host-btns" }, btns)]);
+    if (cache && cache.open) card.appendChild(worldsPanel(h, canAct && !h.busy));
+    return card;
   }
+
+  // ---- worlds on the host. The list is fetched when opened and after each change, not on every refresh.
+
+  var hostWorldCache = {};
+
+  function fmtBytes(n) {
+    if (!n) return "0 B";
+    var units = ["B", "KB", "MB", "GB", "TB"], i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+    return (i === 0 || n >= 10 ? Math.round(n) : n.toFixed(1)) + " " + units[i];
+  }
+
+  function loadWorlds(hostId) {
+    hostWorldCache[hostId] = { open: true, loading: true };
+    renderServer(lastState);
+    return api("/api/host/worlds?host_id=" + encodeURIComponent(hostId)).then(function (d) {
+      hostWorldCache[hostId] = { open: true, data: d };
+      renderServer(lastState);
+    }).catch(function (e) {
+      hostWorldCache[hostId] = { open: true, error: e.message };
+      renderServer(lastState);
+    });
+  }
+
+  function worldsPanel(h, canAct) {
+    var c = hostWorldCache[h.host_id];
+    var box = el("div", { class: "host-worlds" });
+    if (c.loading) { box.appendChild(el("div", { class: "host-busy", text: "Loading worlds…" })); return box; }
+    if (c.error) { box.appendChild(el("div", { class: "host-error", text: "Cannot load worlds: " + c.error })); return box; }
+    var worlds = c.data.worlds || [];
+    if (!worlds.length) {
+      box.appendChild(el("div", { class: "host-busy", text: "No saved worlds for this pack yet. The running world is saved when the server stops or switches." }));
+    }
+    worlds.forEach(function (w) {
+      var b = el("button", { type: "button", class: "secondary", text: w.active ? "Running" : "Switch to" });
+      b.disabled = !canAct || w.active;
+      b.addEventListener("click", function () { activateWorld(h, w.name); });
+      box.appendChild(el("div", { class: "host-world" }, [
+        el("span", null, [el("span", { class: "host-world-name", text: w.name }), el("span", { class: "host-busy", text: "  " + fmtBytes(w.size_bytes) })]),
+        b
+      ]));
+    });
+    return box;
+  }
+
+  function activateWorld(h, name) {
+    if (!window.confirm("Switch the server to " + name + "? The server restarts and players are disconnected. The running world is saved first.")) return;
+    api("/api/host/activate", { host_id: h.host_id, world: name }).then(function () {
+      toast("Switching to " + name + "…");
+      setTimeout(function () { loadWorlds(h.host_id); }, 4000);
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  // Upload: a world folder from one of this PC's instances goes to the server.
+  var uploading = false;
+  function fillUploadInstances(state) {
+    var sel = $("up-instance");
+    var prev = sel.value;
+    sel.textContent = "";
+    (state.local || []).forEach(function (l) {
+      sel.appendChild(el("option", { value: l.instance, text: l.name }));
+    });
+    if (prev) sel.value = prev;
+    if (sel.value !== prev || !$("up-world").options.length) loadLocalWorlds();
+  }
+
+  function loadLocalWorlds() {
+    var inst = $("up-instance").value;
+    var sel = $("up-world");
+    sel.textContent = "";
+    if (!inst) return;
+    api("/api/local-worlds?instance=" + encodeURIComponent(inst)).then(function (list) {
+      sel.textContent = "";
+      list.forEach(function (w) { sel.appendChild(el("option", { value: w, text: w })); });
+      if (list.length) $("up-name").value = list[0];
+      if (!list.length) toast("No worlds in that instance yet.");
+    }).catch(function (e) { toast(e.message); });
+  }
+
+  $("up-instance").addEventListener("change", loadLocalWorlds);
+  $("up-world").addEventListener("change", function () { $("up-name").value = $("up-world").value; });
+
+  $("up-btn").addEventListener("click", function () {
+    var hosts = (lastState && lastState.hosts) || [];
+    if (!hosts.length || uploading) return;
+    var world = $("up-world").value, name = $("up-name").value.trim();
+    if (!world || !name) { toast("Pick a world and give it a name."); return; }
+    if (!window.confirm("Upload " + world + " to the server as " + name + "? This can take several minutes for a large world. Minecraft must be closed on this PC.")) return;
+    uploading = true;
+    $("up-btn").disabled = true;
+    toast("Uploading " + world + "…");
+    api("/api/host/upload", { host_id: hosts[0].host_id, instance: $("up-instance").value, world: world, name: name }).then(function () {
+      toast("Saved " + name + " on the server.");
+      loadWorlds(hosts[0].host_id);
+    }).catch(function (e) { toast(e.message); }).then(function () {
+      uploading = false;
+      $("up-btn").disabled = false;
+    });
+  });
 
   function hostAction(hostId, op, packID, version) {
     var body = { host_id: hostId, op: op };
@@ -1702,6 +1822,12 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     var show = canAct && hosts.length > 0 && (state.packs || []).length > 0;
     $("host-run").classList.toggle("hidden", !show);
     $("host-run-btn").disabled = !show || hosts.some(function (h) { return !!h.busy; });
+    var up = canAct && hosts.length > 0;
+    $("host-upload").classList.toggle("hidden", !up);
+    if (up) {
+      fillUploadInstances(state);
+      $("up-btn").disabled = uploading;
+    }
   }
 
   $("host-run-btn").addEventListener("click", function () {

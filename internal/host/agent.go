@@ -6,8 +6,10 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +50,11 @@ type Agent struct {
 //	POST /api/start                   start the server (token)
 //	POST /api/stop                    stop the server (token)
 //	POST /api/restart                 restart the server (token)
+//	GET  /api/worlds                  saved worlds of the running pack (open)
+//	PUT  /api/worlds/{name}           upload a world zip; ?overwrite=1 replaces (token)
+//	POST /api/worlds/{name}/activate  switch to a saved world (token)
+//	GET  /api/worlds/{name}/download  zip of a saved world (open)
+//	GET  /api/backups                 backup archives (open)
 //
 // Writes return 202 while the operation runs in the background, or 409 if another is running.
 func (a *Agent) Handler() http.Handler {
@@ -57,6 +64,11 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /api/start", a.write(a.simple("start", a.Host.Start)))
 	mux.HandleFunc("POST /api/stop", a.write(a.simple("stop", a.Host.Stop)))
 	mux.HandleFunc("POST /api/restart", a.write(a.simple("restart", a.restart)))
+	mux.HandleFunc("GET /api/worlds", a.handleWorlds)
+	mux.HandleFunc("PUT /api/worlds/{name}", a.write(a.handleUpload))
+	mux.HandleFunc("POST /api/worlds/{name}/activate", a.write(a.handleActivate))
+	mux.HandleFunc("GET /api/worlds/{name}/download", a.handleDownload)
+	mux.HandleFunc("GET /api/backups", a.handleBackups)
 	return mux
 }
 
@@ -159,41 +171,183 @@ func (a *Agent) restart(ctx context.Context) error {
 	return a.Host.Start(ctx)
 }
 
+// claim takes the single operation slot. It returns false if another operation is running.
+func (a *Agent) claim(op string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.busy != "" {
+		return false
+	}
+	a.busy = op
+	a.lastErr = ""
+	return true
+}
+
+// finish releases the slot and reports the outcome.
+func (a *Agent) finish(op string, err error) {
+	a.mu.Lock()
+	a.busy = ""
+	if err != nil {
+		a.lastErr = err.Error()
+	}
+	a.mu.Unlock()
+	if err != nil {
+		a.logger().Error("operation failed", "op", op, "err", err)
+	} else {
+		a.logger().Info("operation done", "op", op)
+	}
+	a.ReportNow(context.Background())
+}
+
 // start runs fn in the background if no other operation is running.
 func (a *Agent) start(op string, fn func(context.Context) error, w http.ResponseWriter) {
-	a.mu.Lock()
-	if a.busy != "" {
+	if !a.claim(op) {
+		a.mu.Lock()
 		busy := a.busy
 		a.mu.Unlock()
 		writeHostError(w, http.StatusConflict, "busy: "+busy)
 		return
 	}
-	a.busy = op
-	a.lastErr = ""
-	a.mu.Unlock()
-
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), operationTimeout)
 		defer cancel()
-		err := fn(ctx)
-
-		a.mu.Lock()
-		a.busy = ""
-		if err != nil {
-			a.lastErr = err.Error()
-		}
-		a.mu.Unlock()
-		if err != nil {
-			a.logger().Error("operation failed", "op", op, "err", err)
-		} else {
-			a.logger().Info("operation done", "op", op)
-		}
-		a.ReportNow(context.Background())
+		a.finish(op, fn(ctx))
 	}()
-
 	writeHostJSON(w, http.StatusAccepted, map[string]string{"started": op})
+}
+
+func (a *Agent) handleWorlds(w http.ResponseWriter, r *http.Request) {
+	s, worlds, err := a.Host.ListWorlds()
+	if err != nil {
+		writeHostError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]any{
+		"pack_id": s.PackID,
+		"active":  activeLevel(s),
+		"worlds":  worlds,
+	})
+}
+
+// handleUpload saves a world zip. It runs in the request, under the operation
+// slot, because the file is stored before the answer goes back.
+func (a *Agent) handleUpload(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := ValidWorldName(name); err != nil {
+		writeHostError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	overwrite := r.URL.Query().Get("overwrite") == "1"
+	op := "upload " + name
+	if !a.claim(op) {
+		a.mu.Lock()
+		busy := a.busy
+		a.mu.Unlock()
+		writeHostError(w, http.StatusConflict, "busy: "+busy)
+		return
+	}
+	err := a.saveUpload(w, r, name, overwrite)
+	a.finish(op, err)
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, ErrWorldExists), errors.Is(err, ErrWorldActive):
+			status = http.StatusConflict
+		case errors.Is(err, ErrNotWorld), errors.Is(err, ErrBadZip), errors.Is(err, ErrNoPack):
+			status = http.StatusUnprocessableEntity
+		case errors.Is(err, errTooLarge):
+			status = http.StatusRequestEntityTooLarge
+		}
+		writeHostError(w, status, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusCreated, map[string]string{"name": name})
+}
+
+var errTooLarge = errors.New("the upload is larger than 4 GiB")
+
+// saveUpload stores the request body in the incoming folder and imports it.
+func (a *Agent) saveUpload(w http.ResponseWriter, r *http.Request, name string, overwrite bool) error {
+	if err := os.MkdirAll(a.Host.incomingDir(), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(a.Host.incomingDir(), "upload-*.zip")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	body := http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	_, err = io.Copy(tmp, body)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return errTooLarge
+		}
+		return err
+	}
+	return a.Host.ImportWorld(name, tmp.Name(), overwrite)
+}
+
+func (a *Agent) handleActivate(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := ValidWorldName(name); err != nil {
+		writeHostError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	a.start("activate "+name, func(ctx context.Context) error {
+		return a.Host.Activate(ctx, name)
+	}, w)
+}
+
+// handleDownload streams a saved world as a zip. Errors that come before any
+// bytes are sent get a proper status code.
+func (a *Agent) handleDownload(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := ValidWorldName(name); err != nil {
+		writeHostError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cw := &countingWriter{w: w}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.zip"`)
+	err := a.Host.DownloadWorld(name, cw)
+	if err == nil {
+		return
+	}
+	if cw.n == 0 {
+		status := http.StatusInternalServerError
+		if errors.Is(err, ErrNoWorld) || errors.Is(err, ErrNoPack) {
+			status = http.StatusNotFound
+		}
+		writeHostError(w, status, err.Error())
+		return
+	}
+	a.logger().Error("download interrupted", "world", name, "err", err)
+}
+
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+
+func (a *Agent) handleBackups(w http.ResponseWriter, r *http.Request) {
+	list, err := a.Host.ListBackups()
+	if err != nil {
+		writeHostError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, list)
 }
 
 // ReportNow sends the current status to the Pack Share server, if one is set.
@@ -218,6 +372,7 @@ func (a *Agent) ReportNow(ctx context.Context) {
 		PackID:    st.State.PackID,
 		Version:   st.State.Version,
 		PackName:  st.State.Name,
+		World:     activeLevel(st.State),
 	}
 	if _, err := a.Report.PutHost(ctx, a.HostID, rep); err != nil {
 		a.logger().Warn("report to Pack Share server failed", "err", err)
