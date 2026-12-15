@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // alertHost serves metrics and a growing list of alerts, like the host agent.
@@ -61,5 +64,28 @@ func TestHostAlertsAnnounceOnceAndMetricsReachState(t *testing.T) {
 	st := r.svc.State(r.ctx)
 	if len(st.Hosts) != 1 || st.Hosts[0].Metrics == nil || st.Hosts[0].Metrics.TPS != 19.8 {
 		t.Errorf("state host metrics = %+v", st.Hosts)
+	}
+}
+
+func TestHostGoingSilentIsAnnouncedOnce(t *testing.T) {
+	r := newRig(t)
+	ah := &alertHost{}
+	hostSrv := httptest.NewServer(ah)
+	t.Cleanup(hostSrv.Close)
+	registerHost(t, r, "mbp2015", hostSrv.URL)
+
+	r.svc.pollHosts(r.ctx) // online
+	if len(r.notes) != 0 {
+		t.Fatalf("online host announced: %q", r.notes)
+	}
+	// The host stops reporting: its record is now an hour old.
+	rec := `{"host_id":"mbp2015","last_seen":"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + `","name":"Minecraft (MBP)","url":"` + hostSrv.URL + `","state":"running"}`
+	if err := os.WriteFile(filepath.Join(r.dataDir, "hosts", "mbp2015.json"), []byte(rec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.pollHosts(r.ctx)
+	r.svc.pollHosts(r.ctx)
+	if len(r.notes) != 1 || !strings.Contains(r.notes[0], "stopped reporting") {
+		t.Errorf("notes = %q, want one offline notice", r.notes)
 	}
 }

@@ -93,7 +93,7 @@ func New(opts Options) *Service {
 		cli:      client.NewPool(serverList(opts.Config), opts.Config.PublishToken),
 		poker:    &pack.Poker{AppRunning: opts.AppRunning},
 		trigger:  make(chan struct{}, 1),
-		hw:       hostWatch{metrics: map[string]HostMetrics{}, seen: map[string]int{}},
+		hw:       hostWatch{metrics: map[string]HostMetrics{}, seen: map[string]int{}, online: map[string]bool{}},
 		notified: map[string]bool{},
 	}
 }

@@ -44,7 +44,7 @@ func TestHostConsoleCommandsAndPlayers(t *testing.T) {
 	if err != nil || out != "Made the server stop" {
 		t.Fatalf("command: %q, %v", out, err)
 	}
-	text, err := r.svc.HostConsole(r.ctx, "mbp2015", 50)
+	text, err := r.svc.HostConsole(r.ctx, "mbp2015", 50, "")
 	if err != nil || text != "[INFO] started" {
 		t.Fatalf("console: %q, %v", text, err)
 	}
@@ -58,7 +58,7 @@ func TestHostConsoleCommandsAndPlayers(t *testing.T) {
 	if !strings.Contains(ch.calls[0], `POST /api/command Bearer `+testToken+` {"command":"say hi"}`) {
 		t.Errorf("command call = %q", ch.calls[0])
 	}
-	if !strings.HasPrefix(ch.calls[1], "GET /api/console?lines=50 Bearer "+testToken) {
+	if !strings.HasPrefix(ch.calls[1], "GET /api/console?lines=50&q= Bearer "+testToken) {
 		t.Errorf("console call = %q", ch.calls[1])
 	}
 	if strings.Contains(ch.calls[2], "Bearer") {

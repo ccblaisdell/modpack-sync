@@ -64,6 +64,8 @@ type Agent struct {
 //	GET  /api/players                 players online (open)
 //	POST /api/backups/now            back up the running world now (token)
 //	POST /api/backups/{name}/restore unpack a backup as a new saved world (token)
+//	GET  /api/crash-reports           server crash reports (token)
+//	GET  /api/crash-reports/{name}    one crash report's text (token)
 //	GET  /api/metrics                 latest server and machine sample (open)
 //	GET  /api/events?since=ID         alerts after ID (open)
 //	GET  /api/access                  whitelist, ops and bans (open)
@@ -94,6 +96,8 @@ func (a *Agent) Handler() http.Handler {
 		}, w)
 	}))
 	mux.HandleFunc("POST /api/backups/{name}/restore", a.write(a.handleRestore))
+	mux.HandleFunc("GET /api/crash-reports", a.write(a.handleCrashList))
+	mux.HandleFunc("GET /api/crash-reports/{name}", a.write(a.handleCrashRead))
 	mux.HandleFunc("GET /api/metrics", a.handleMetrics)
 	mux.HandleFunc("GET /api/events", a.handleEvents)
 	mux.HandleFunc("GET /api/access", a.handleAccess)
@@ -482,6 +486,15 @@ func (a *Agent) handleConsole(w http.ResponseWriter, r *http.Request) {
 		writeHostError(w, http.StatusConflict, err.Error())
 		return
 	}
+	if q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q"))); q != "" {
+		var keep []string
+		for _, line := range strings.Split(text, "\n") {
+			if strings.Contains(strings.ToLower(line), q) {
+				keep = append(keep, line)
+			}
+		}
+		text = strings.Join(keep, "\n")
+	}
 	writeHostJSON(w, http.StatusOK, map[string]string{"text": text})
 }
 
@@ -625,4 +638,26 @@ func (a *Agent) BackupLoop(ctx context.Context, every time.Duration) {
 		case <-t.C:
 		}
 	}
+}
+
+func (a *Agent) handleCrashList(w http.ResponseWriter, r *http.Request) {
+	list, err := a.Host.ListCrashReports()
+	if err != nil {
+		writeHostError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, list)
+}
+
+func (a *Agent) handleCrashRead(w http.ResponseWriter, r *http.Request) {
+	text, err := a.Host.ReadCrashReport(r.PathValue("name"))
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, ErrNoCrashReport) {
+			status = http.StatusNotFound
+		}
+		writeHostError(w, status, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]string{"text": text})
 }

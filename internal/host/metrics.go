@@ -25,6 +25,7 @@ type Metrics struct {
 	DiskTotalBytes    int64     `json:"disk_total_bytes"`
 	Load1             float64   `json:"load1"`
 	TempC             float64   `json:"temp_c"`
+	Players           []string  `json:"players"` // nil when the list could not be read
 }
 
 // CollectMetrics gathers a snapshot. Each part is read on its own, so one
@@ -45,6 +46,9 @@ func (h *Host) CollectMetrics(ctx context.Context) Metrics {
 		}
 		if out, err := h.rconCall(ctx, "neoforge tps"); err == nil {
 			m.TPS = parseTPS(out)
+		}
+		if names, err := h.Players(ctx); err == nil {
+			m.Players = names
 		}
 	}
 
