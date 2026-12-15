@@ -47,8 +47,8 @@ func usage(w io.Writer) {
 install copies packshare to a per-user folder, starts it at login, and adds a
 "Pack Share" shortcut to the window. --server, --publish-token and --fallback-server
 (repeatable or comma-separated) save into config.json.
-The app checks for updates by itself every few hours; set "auto_update": false in
-config.json to stop that.
+The app checks for updates by itself every hour and soon after it wakes from sleep;
+set "auto_update": false in config.json to stop that.
 uninstall removes the autostart and shortcuts; --purge also removes the program and config.
 `)
 }

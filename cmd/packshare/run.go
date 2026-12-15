@@ -102,7 +102,7 @@ func cmdRun(args []string, stdout io.Writer) error {
 
 	if cfg.AutoUpdateEnabled() {
 		if u, err := newUpdater(); err == nil && u != nil {
-			go u.Loop(ctx, 2*time.Minute, 6*time.Hour, slog.Default(), func(v string) {
+			go u.Loop(ctx, 2*time.Minute, time.Hour, slog.Default(), func(v string) {
 				svc.Notify("Updated to version " + v + ". Restarting.")
 				restartRequested.Store(true)
 				stop()
