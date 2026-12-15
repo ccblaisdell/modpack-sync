@@ -64,14 +64,14 @@ func TestHostWorldListAndActivate(t *testing.T) {
 	}
 	wh.mu.Lock()
 	defer wh.mu.Unlock()
-	if len(wh.calls) != 2 {
-		t.Fatalf("calls = %v", wh.calls)
+	if len(wh.calls) != 3 || wh.calls[1] != "GET /api/backups auth=" {
+		t.Fatalf("calls = %v, want worlds and backups reads, then the activate", wh.calls)
 	}
 	if !strings.HasPrefix(wh.calls[0], "GET /api/worlds auth=") || wh.calls[0] != "GET /api/worlds auth=" {
 		t.Errorf("reads should send no token: %q", wh.calls[0])
 	}
-	if want := "POST /api/worlds/Skyblock%20Adventure/activate auth=Bearer " + testToken; wh.calls[1] != want {
-		t.Errorf("activate call = %q, want %q", wh.calls[1], want)
+	if want := "POST /api/worlds/Skyblock%20Adventure/activate auth=Bearer " + testToken; wh.calls[2] != want {
+		t.Errorf("activate call = %q, want %q", wh.calls[2], want)
 	}
 }
 

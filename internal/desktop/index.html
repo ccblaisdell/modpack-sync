@@ -2051,6 +2051,19 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
     var box = el("div", { class: "host-worlds" });
     if (c.loading) { box.appendChild(el("div", { class: "host-busy", text: "Loading worlds…" })); return box; }
     if (c.error) { box.appendChild(el("div", { class: "host-error", text: "Cannot load worlds: " + c.error })); return box; }
+    var bar = el("div", { class: "host-world" }, [
+      el("span", { class: "host-busy", text: "Saved worlds and backups" })
+    ]);
+    var backupNow = el("button", { type: "button", class: "secondary", text: "Back up now" });
+    backupNow.disabled = !canAct;
+    backupNow.addEventListener("click", function () {
+      api("/api/host/backup", { host_id: h.host_id }).then(function () {
+        toast("Backing up the running world…");
+        setTimeout(function () { loadWorlds(h.host_id); }, 6000);
+      }).catch(function (e) { toast(e.message); });
+    });
+    bar.appendChild(backupNow);
+    box.appendChild(bar);
     var worlds = c.data.worlds || [];
     if (!worlds.length) {
       box.appendChild(el("div", { class: "host-busy", text: "No saved worlds for this pack yet. The running world is saved when the server stops or switches." }));
@@ -2064,6 +2077,25 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
         b
       ]));
     });
+    var backups = c.data.backups || [];
+    if (backups.length) {
+      box.appendChild(el("div", { class: "host-busy", text: "Backups (restoring makes a new saved world; it does not change the running one)" }));
+      backups.forEach(function (b) {
+        var r = el("button", { type: "button", class: "secondary", text: "Restore as new world" });
+        r.disabled = !canAct;
+        r.addEventListener("click", function () {
+          if (!window.confirm("Restore " + b.name + " as a new saved world? Nothing is changed on the running server.")) return;
+          api("/api/host/restore", { host_id: h.host_id, name: b.name }).then(function () {
+            toast("Restored as a new world.");
+            loadWorlds(h.host_id);
+          }).catch(function (e) { toast(e.message); });
+        });
+        box.appendChild(el("div", { class: "host-world" }, [
+          el("span", null, [el("span", { class: "host-world-name", text: b.name }), el("span", { class: "host-busy", text: "  " + fmtBytes(b.size_bytes) })]),
+          r
+        ]));
+      });
+    }
     return box;
   }
 

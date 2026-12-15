@@ -62,6 +62,8 @@ type Agent struct {
 //	POST /api/command {command}       run a server console command, returns the reply (token)
 //	GET  /api/console?lines=N         recent server log (token)
 //	GET  /api/players                 players online (open)
+//	POST /api/backups/now            back up the running world now (token)
+//	POST /api/backups/{name}/restore unpack a backup as a new saved world (token)
 //	GET  /api/metrics                 latest server and machine sample (open)
 //	GET  /api/events?since=ID         alerts after ID (open)
 //	GET  /api/access                  whitelist, ops and bans (open)
@@ -85,6 +87,13 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("POST /api/command", a.write(a.handleCommand))
 	mux.HandleFunc("GET /api/console", a.write(a.handleConsole))
 	mux.HandleFunc("GET /api/players", a.handlePlayers)
+	mux.HandleFunc("POST /api/backups/now", a.write(func(w http.ResponseWriter, r *http.Request) {
+		a.start("backup", func(ctx context.Context) error {
+			_, err := a.Host.ScheduledBackup(ctx)
+			return err
+		}, w)
+	}))
+	mux.HandleFunc("POST /api/backups/{name}/restore", a.write(a.handleRestore))
 	mux.HandleFunc("GET /api/metrics", a.handleMetrics)
 	mux.HandleFunc("GET /api/events", a.handleEvents)
 	mux.HandleFunc("GET /api/access", a.handleAccess)
@@ -561,4 +570,59 @@ func (a *Agent) now() time.Time {
 		return a.Host.Now()
 	}
 	return time.Now().UTC()
+}
+
+func (a *Agent) handleRestore(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	op := "restore " + name
+	if !a.claim(op) {
+		a.mu.Lock()
+		busy := a.busy
+		a.mu.Unlock()
+		writeHostError(w, http.StatusConflict, "busy: "+busy)
+		return
+	}
+	world, err := a.Host.RestoreBackup(name)
+	a.finish(op, err)
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, ErrNoBackup):
+			status = http.StatusNotFound
+		case errors.Is(err, ErrBadArchive), errors.Is(err, ErrNotWorld), errors.Is(err, ErrNoPack):
+			status = http.StatusUnprocessableEntity
+		}
+		writeHostError(w, status, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusCreated, map[string]string{"world": world})
+}
+
+// BackupLoop takes a scheduled backup when the newest one is older than ScheduledEvery.
+// It checks every hour and skips while another operation is running.
+func (a *Agent) BackupLoop(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if a.Host.BackupDue(ScheduledEvery) {
+			a.mu.Lock()
+			idle := a.busy == ""
+			a.mu.Unlock()
+			if idle {
+				op := "scheduled backup"
+				if a.claim(op) {
+					_, err := a.Host.ScheduledBackup(ctx)
+					if err != nil && errors.Is(err, ErrNoWorldYet) {
+						err = nil // nothing to back up yet is not a failure
+					}
+					a.finish(op, err)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
