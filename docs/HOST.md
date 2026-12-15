@@ -1,0 +1,145 @@
+# Minecraft host (`packshare-host`)
+
+The host runs one Pack Share pack as a Minecraft server, in a Docker container (itzg/minecraft-server, Java 21 for current versions). This page covers setup, the files on the host, the API, and day-to-day operation. The design is in [PLAN.md](PLAN.md).
+
+Examples use placeholders: `HOST` is the host's name or Tailscale address, `ROOT` is the host's data folder (`~/packshare-host`), and `PACK` is a pack ID.
+
+## Requirements
+
+- Linux with Docker and the Compose plugin. Tested on Ubuntu Server with an Intel CPU, 16 GB RAM and 8 threads.
+- Tailscale on the host and on the PCs that control it.
+- The Pack Share server reachable from the host (the Home Assistant Pi on the LAN or over Tailscale).
+- Java 21 is supplied by the container. The server is started with `EULA=TRUE`, so the host operator accepts the Minecraft EULA.
+
+## Layout on the host
+
+```
+ROOT/
+  packshare-host            the binary (linux/amd64, from `make host`)
+  host-token                token PC apps send for control (chmod 600)
+  publish-token            token for reporting to the Pack Share server (chmod 600)
+  rcon.password             RCON password, created on first start (chmod 600)
+  compose.yaml              written by the host; do not edit by hand
+  state.json                the pack, version, world and settings in use
+  schedule.json             daily restart time
+  follow.json               packs pinned to their version
+  data/                     the server's files (mods, config, world, server.properties ...)
+  excludes/PACK.json        client-only mods left out of the server
+  worlds/PACK/NAME/         saved worlds per pack
+  backups/                  archives made before swaps and on schedule
+  manifests/                copies of synced manifests (for the mod list)
+  incoming/                 temporary space for uploads and restores
+```
+
+## Build and install
+
+On the build machine:
+
+```
+make host    # writes dist/packshare-host-linux-amd64
+```
+
+Copy it to the host and set up the two token files. Generate the host token once, and copy the publish token from the Pi (`/share/packshare/publish-token` on the Home Assistant host):
+
+```
+scp dist/packshare-host-linux-amd64 HOST:packshare-host-bin
+ssh HOST 'chmod +x packshare-host-bin; mkdir -p packshare-host; umask 077
+  openssl rand -hex 24 > packshare-host/host-token
+  printf "%s\n" "PUBLISH_TOKEN" > packshare-host/publish-token'
+```
+
+Run it as a user service so it starts at boot. With lingering on, it also runs when nobody is logged in:
+
+```ini
+# ~/.config/systemd/user/packshare-host.service
+[Unit]
+Description=Pack Share Minecraft host
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=%h/packshare-host-bin serve --root %h/packshare-host --addr :8766 --url http://HOST:8766 --name "Minecraft host" --host-id HOST_ID --server http://PACK_SHARE_SERVER:8765
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+```
+sudo loginctl enable-linger USER
+systemctl --user daemon-reload && systemctl --user enable --now packshare-host.service
+```
+
+`--host-id` is the name the host reports under on the Pack Share server. Use a short lowercase name with hyphens.
+
+Then start a pack from a PC (Minecraft server panel → Run on the server), or from the host:
+
+```
+packshare-host-bin sync --root ROOT --server http://PACK_SHARE_SERVER:8765 --pack PACK
+```
+
+## Tokens
+
+| Token | Where it lives | Used for |
+| --- | --- | --- |
+| Publish token | Pi, and `ROOT/publish-token` on the host | The host reports its status to the Pack Share server. Also lets PCs publish packs. |
+| Host token | `ROOT/host-token` on the host, and `host_token` in each control PC's `config.json` | Every write to the host API: start, stop, sync, worlds, console, access, settings, schedule, follow. |
+
+The host token is the only thing that lets a PC change the server, so keep it out of shared folders. To rotate it, write a new `host-token`, restart the host service, and update `host_token` on each PC. A PC with the old value gets "missing or wrong token" until it is updated.
+
+On Windows, write `config.json` without a byte-order mark, because the app's JSON parser rejects one and then exits with code 1. PowerShell's `Set-Content -Encoding UTF8` adds one on Windows PowerShell 5.
+
+## Updating the host
+
+```
+make host
+scp dist/packshare-host-linux-amd64 HOST:packshare-host-bin.new
+ssh HOST 'chmod +x packshare-host-bin.new && mv packshare-host-bin.new packshare-host-bin && systemctl --user restart packshare-host'
+```
+
+Restarting the host service does not restart the Minecraft container. A sync does, and so does a change that alters the container (for example settings that go into `compose.yaml`).
+
+## API
+
+All routes are on port 8766. "Open" means no token is needed on the LAN. "Token" means `Authorization: Bearer <host token>`.
+
+| Route | Access | Purpose |
+| --- | --- | --- |
+| `GET /api/status` | open | Pack, version, world, container state |
+| `POST /api/sync {pack_id, version}` | token | Run a pack (0 means latest). Restarts the server. |
+| `POST /api/start`, `/api/stop`, `/api/restart` | token | Container control. Stop saves the running world. |
+| `GET /api/worlds`, `PUT /api/worlds/{name}[?overwrite=1]`, `POST /api/worlds/{name}/activate`, `GET /api/worlds/{name}/download` | open / token | List, upload a zip, switch, download |
+| `GET /api/backups`, `POST /api/backups/now`, `POST /api/backups/{name}/restore` | open / token | Backups; restore makes a new saved world |
+| `GET /api/players`, `POST /api/command {command}`, `GET /api/console?lines=&q=` | open / token / token | Online players, console commands over RCON, log lines (optionally filtered) |
+| `GET /api/access`, `POST /api/access {action, name}` | open / token | Whitelist, operators, bans |
+| `GET /api/properties`, `PUT /api/properties {values}` | open / token | Editable `server.properties` settings; applied on next start |
+| `GET /api/mods`, `POST /api/mods/exclude {path, excluded}` | open / token | Client-only mods, applied on the next sync |
+| `GET /api/schedule`, `PUT /api/schedule {enabled, at}` | open / token | Daily restart |
+| `GET /api/follow`, `PUT /api/follow {follow}` | open / token | Follow new versions, or pin |
+| `GET /api/metrics`, `GET /api/events?since=` | open | Gauges and alerts |
+| `GET /api/crash-reports`, `GET /api/crash-reports/{name}` | token | Server crash reports |
+
+Only one operation runs at a time. A second write returns 409 with the running operation's name.
+
+## Day-to-day operation
+
+- **Switching packs** saves the running world under the old pack, backs it up, then loads the new pack's most recent world, or starts a new world if it has none.
+- **Switching worlds** saves the running world and backs it up first.
+- **Restore** makes a new saved world from a backup. It does not change the running world; switch to it when you want to.
+- **Backups** run daily (14 kept per pack). "Back up now" is in the Worlds panel. Backups before switches are kept too.
+- **Daily restart** is off until you turn it on. At the set time it waits up to 2 hours for players to leave, then restarts.
+- **Auto-pause** sleeps the server 10 minutes after the last player leaves. A status ping or a join wakes it in a few seconds. Sleeping frees CPU, but not memory, because the Java process stays resident.
+- **Auto-follow** applies a newer published version when the server is empty, or at the daily restart time if players are still online. It waits 10 minutes for the server to report healthy. If it does not, the host restores the previous version and marks the bad one as failed. Pin a pack from the host card to stop following.
+- **Client-only mods** are unticked in the Mods panel, then applied. Applying restarts the server. Nothing is detected automatically yet.
+- **Alerts** are announced by the PC app once each: unexpected stop, restart loop, players joining or leaving, low disk (under 5 GB free), updates and rollbacks, and a host that stops reporting.
+
+## Troubleshooting
+
+- **"this PC has no host token"**: add `host_token` to the PC's `config.json`, then restart the app.
+- **"missing or wrong token" (401)**: the host token differs. Check both sides.
+- **"RCON is not set up yet"**: the server has not started once since `rcon.password` was created. Run a sync or restart.
+- **"the server is asleep"** when using the console: a player's connection or a status ping wakes it. Try again in a few seconds.
+- **Sync fails after the download**: the host restores the previous version when the server does not come up healthy. Check `docker logs packshare-mc` and the host's log (`journalctl --user -u packshare-host`).
+- **No gauges or events**: the first sample arrives about 30 seconds after the host starts.
+- **Stop or Restart hangs**: a paused server ignores the stop signal until it is woken, so the host wakes it first. A stop can still take up to a minute while the world saves.

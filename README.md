@@ -1,11 +1,14 @@
-# modpack-sync v2
+# Pack Share
 
-Blank-slate rewrite. Design in progress.
+Share Minecraft modpacks between family PCs, and run one of them as a server.
 
 - The pack builder clicks **Publish** on whichever PC they built the pack on (Modrinth App or CurseForge App).
 - The published pack is stored on the always-on Home Assistant Raspberry Pi.
 - Every other PC automatically updates its copy of the pack in the same app (Modrinth → Modrinth, CurseForge → CurseForge).
-- Home Assistant sends a notification when a new version is published.
+- A home server can run any published pack as a Minecraft server, with worlds, backups, alerts and settings managed from the PC app. See [docs/HOST.md](docs/HOST.md).
+- The design and its decisions are in [docs/PLAN.md](docs/PLAN.md).
+
+This project replaces the earlier `modpack-sync` (v1), which was retired in December 2026. Its services, scheduled tasks and Syncthing folders have been removed from the family PCs.
 
 ## Server (Home Assistant add-on)
 
@@ -58,6 +61,8 @@ packshare install --server http://homeassistant.local:8765 --publish-token <toke
 ```
 
 Both flags are saved in `config.json`. If you leave them out on a later run, the saved values stay.
+
+PCs that control the Minecraft host (Start, worlds, console, settings) also need `host_token` in `config.json`. The host token is separate from the publish token, and it is kept on the host machine (see [docs/HOST.md](docs/HOST.md)). Without it, host actions in the app fail with "this PC has no host token".
 
 ### Reaching the server away from home (fallback_servers)
 
