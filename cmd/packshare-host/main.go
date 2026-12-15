@@ -174,6 +174,7 @@ func cmdServe(args []string, stdout io.Writer) error {
 	go agent.ReportLoop(ctx, time.Minute)
 	go agent.MetricsLoop(ctx, 30*time.Second)
 	go agent.BackupLoop(ctx, time.Hour)
+	go agent.ScheduleLoop(ctx, time.Minute)
 
 	srv := &http.Server{Addr: *addr, Handler: agent.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {

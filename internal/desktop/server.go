@@ -71,6 +71,8 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("GET /api/host/crash-report", h.hostCrashRead)
 	h.mux.HandleFunc("GET /api/host/properties", h.hostPropertiesGet)
 	h.mux.HandleFunc("POST /api/host/properties", h.guard(h.hostPropertiesSet))
+	h.mux.HandleFunc("GET /api/host/schedule", h.hostScheduleGet)
+	h.mux.HandleFunc("POST /api/host/schedule", h.guard(h.hostScheduleSet))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.hosts[r.Host] {
 			http.Error(w, "unknown host", http.StatusForbidden)
@@ -377,6 +379,31 @@ func (h *uiHandler) hostPropertiesSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.HostPropertiesSet(r.Context(), req.HostID, req.Values); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) hostScheduleGet(w http.ResponseWriter, r *http.Request) {
+	res, err := h.svc.HostScheduleGet(r.Context(), r.URL.Query().Get("host_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *uiHandler) hostScheduleSet(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostID  string `json:"host_id"`
+		Enabled bool   `json:"enabled"`
+		At      string `json:"at"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.HostScheduleSet(r.Context(), req.HostID, HostSchedule{Enabled: req.Enabled, At: req.At}); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
