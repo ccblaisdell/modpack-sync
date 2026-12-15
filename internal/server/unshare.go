@@ -55,6 +55,14 @@ func (s *Server) handleUnsharePack(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, err)
 		return
 	}
+	actor := actorFrom(r)
+	s.logActivity(Activity{
+		Kind:     kindUnshared,
+		Actor:    actor,
+		PackID:   id,
+		PackName: entry.Name,
+		Text:     fmt.Sprintf("%s unshared %s", actor, packLabel(entry.Name, id)),
+	})
 	writeJSON(w, http.StatusOK, entry)
 	s.notifyUnshared(entry)
 }

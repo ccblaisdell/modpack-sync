@@ -99,6 +99,10 @@ func (s *Server) handlePutPC(w http.ResponseWriter, r *http.Request) {
 	// The record and the stored lists change together, under modsMu.
 	s.modsMu.Lock()
 	defer s.modsMu.Unlock()
+	prev, _, err := s.readPC(id)
+	if err != nil {
+		s.log.Warn("activity: previous PC record unreadable", "pc", id, "err", err)
+	}
 	if err := s.syncStoredMods(id, rec.Instances); err != nil {
 		s.serverError(w, err)
 		return
@@ -112,6 +116,7 @@ func (s *Server) handlePutPC(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, err)
 		return
 	}
+	s.recordSynced(prev, rec)
 	writeJSON(w, http.StatusOK, rec)
 }
 

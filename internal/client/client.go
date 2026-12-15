@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ccblaisdell/modpack-sync/internal/manifest"
 )
@@ -37,11 +38,37 @@ type Unshared struct {
 	UnsharedAt time.Time `json:"unshared_at"`
 }
 
+// PCHeader is the request header that names the PC (or host) a request comes from.
+// The server records it as the actor of an activity entry.
+const PCHeader = "X-PackShare-PC"
+
+// MaxNameLen is the longest PC name the server keeps for a request header.
+const MaxNameLen = 60
+
+// CleanName makes s safe to send as a PC name header: control and other
+// non-printable characters are dropped, surrounding spaces are trimmed, and the
+// result is cut to MaxNameLen characters.
+func CleanName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return -1
+	}, s)
+	s = strings.TrimSpace(s)
+	if rs := []rune(s); len(rs) > MaxNameLen {
+		s = strings.TrimSpace(string(rs[:MaxNameLen]))
+	}
+	return s
+}
+
 // Client talks to one Pack Share server. Token is only needed for writes.
 type Client struct {
 	BaseURL string
 	Token   string
-	HTTP    *http.Client
+	// PCName, if set, is sent as the PCHeader on every request.
+	PCName string
+	HTTP   *http.Client
 }
 
 // New returns a client for baseURL, for example http://192.168.1.2:8765.
@@ -80,6 +107,9 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, si
 	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	if name := CleanName(c.PCName); name != "" {
+		req.Header.Set(PCHeader, name)
 	}
 	return c.HTTP.Do(req)
 }

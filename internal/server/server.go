@@ -38,19 +38,23 @@ type Config struct {
 
 // Server is an http.Handler serving the Pack Share API.
 type Server struct {
-	dir          string
-	tokenDigest  [32]byte // sha256 of the publish token; compared in constant time
-	notifier     Notifier
-	log          *slog.Logger
-	maxBlob      int64
-	publishMu    sync.Mutex // serializes version assignment on publish
-	reqMu        sync.Mutex // serializes publish-request writes and dedupe
-	modsMu       sync.Mutex // serializes stored mod lists and their index
-	now          func() time.Time
-	mux          *http.ServeMux
-	replicaOf    string // primary base URL; empty when this is not a replica
-	replicaEvery time.Duration
-	replica      replicaState
+	dir           string
+	tokenDigest   [32]byte // sha256 of the publish token; compared in constant time
+	notifier      Notifier
+	log           *slog.Logger
+	maxBlob       int64
+	publishMu     sync.Mutex // serializes version assignment on publish
+	reqMu         sync.Mutex // serializes publish-request writes and dedupe
+	modsMu        sync.Mutex // serializes stored mod lists and their index
+	hostMu        sync.Mutex // serializes host reports and their change records
+	activityMu    sync.Mutex // serializes appends to, trims of and reads of the activity log
+	activityNext  int64      // id of the next activity entry
+	activityLines int        // lines in the activity log
+	now           func() time.Time
+	mux           *http.ServeMux
+	replicaOf     string // primary base URL; empty when this is not a replica
+	replicaEvery  time.Duration
+	replica       replicaState
 }
 
 // New prepares the data directory, loads or creates the publish token, and
@@ -112,6 +116,12 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/requests", s.handleListRequests)
 	s.writeRoute("PATCH /api/requests/{id}", s.handlePatchRequest)
 	s.mux.HandleFunc("GET /api/replica", s.handleReplicaStatus)
+	s.mux.HandleFunc("GET /api/activity", s.handleListActivity)
+	next, lines, err := scanActivity(s.activityPath())
+	if err != nil {
+		return nil, err
+	}
+	s.activityNext, s.activityLines = next, lines
 	return s, nil
 }
 

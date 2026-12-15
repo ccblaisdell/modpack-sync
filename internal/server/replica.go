@@ -140,6 +140,9 @@ func (s *Server) syncReplica(ctx context.Context) error {
 	if err := s.mirrorHosts(ctx, c); err != nil {
 		errs = append(errs, err)
 	}
+	if err := s.mirrorActivity(ctx, c); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 

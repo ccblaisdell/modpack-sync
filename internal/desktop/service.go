@@ -94,9 +94,11 @@ func New(opts Options) *Service {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
+	pool := client.NewPool(serverList(opts.Config), opts.Config.PublishToken)
+	pool.SetPCName(opts.Config.PCName)
 	return &Service{
 		opts:     opts,
-		cli:      client.NewPool(serverList(opts.Config), opts.Config.PublishToken),
+		cli:      pool,
 		poker:    &pack.Poker{AppRunning: opts.AppRunning},
 		trigger:  make(chan struct{}, 1),
 		hw:       hostWatch{metrics: map[string]HostMetrics{}, seen: map[string]int{}, online: map[string]bool{}, events: map[string][]HostEvent{}},
@@ -271,7 +273,13 @@ type State struct {
 	Requests []client.ShareRequest `json:"requests"`
 	// Hosts are the Minecraft servers that have reported to the Pack Share server.
 	Hosts []HostView `json:"hosts"`
+	// Activity is the newest entries of the server's activity log, newest first.
+	// It is empty when the server cannot be reached.
+	Activity []client.Activity `json:"activity"`
 }
+
+// activityLimit is how many activity entries State asks the server for.
+const activityLimit = 200
 
 // LauncherView says whether one launcher is installed on this PC.
 type LauncherView struct {
@@ -331,6 +339,7 @@ func (s *Service) State(ctx context.Context) State {
 		PCs:        []PCView{},
 		Requests:   []client.ShareRequest{},
 		Hosts:      []HostView{},
+		Activity:   []client.Activity{},
 	}
 	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -338,6 +347,8 @@ func (s *Service) State(ctx context.Context) State {
 	st.ServerOK = err == nil
 	if err != nil {
 		st.Error = "cannot reach the Pack Share server"
+	} else if acts, err := s.cli.ListActivity(lctx, activityLimit); err == nil {
+		st.Activity = acts
 	}
 	active, fallback := s.cli.Active()
 	st.ActiveServer = active

@@ -161,6 +161,9 @@ func (s *Service) callHost(ctx context.Context, rec client.HostRecord, method, p
 		}
 		req.Header.Set("Authorization", "Bearer "+s.opts.Config.HostToken)
 	}
+	if name := client.CleanName(s.opts.Config.PCName); name != "" {
+		req.Header.Set(client.PCHeader, name)
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
