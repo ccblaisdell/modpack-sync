@@ -26,6 +26,7 @@ type HostMetrics struct {
 	Load1             float64   `json:"load1"`
 	TempC             float64   `json:"temp_c"`
 	Paused            bool      `json:"paused"`
+	FollowUpdates     bool      `json:"follow_updates"`
 }
 
 // HostEvent is one alert from a host.

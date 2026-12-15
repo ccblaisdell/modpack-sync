@@ -45,6 +45,7 @@ type Agent struct {
 
 	metrics Metrics
 	watch   watch
+	pending *pendingUpdate // a newer version waiting to be applied
 }
 
 // Handler returns the HTTP API:
@@ -68,6 +69,8 @@ type Agent struct {
 //	GET  /api/crash-reports/{name}    one crash report's text (token)
 //	GET  /api/properties              editable server settings and their rules (open)
 //	PUT  /api/properties {values}     change them; applies at the next start (token)
+//	GET  /api/follow                  whether the pack follows new versions (open)
+//	PUT  /api/follow {follow}         follow new versions or pin the version (token)
 //	GET  /api/schedule                daily restart settings (open)
 //	PUT  /api/schedule {enabled, at} change them (token)
 //	GET  /api/metrics                 latest server and machine sample (open)
@@ -104,6 +107,8 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("GET /api/crash-reports/{name}", a.write(a.handleCrashRead))
 	mux.HandleFunc("GET /api/properties", a.handleProperties)
 	mux.HandleFunc("PUT /api/properties", a.write(a.handlePropertiesPut))
+	mux.HandleFunc("GET /api/follow", a.handleFollowGet)
+	mux.HandleFunc("PUT /api/follow", a.write(a.handleFollowPut))
 	mux.HandleFunc("GET /api/schedule", a.handleScheduleGet)
 	mux.HandleFunc("PUT /api/schedule", a.write(a.handleSchedulePut))
 	mux.HandleFunc("GET /api/metrics", a.handleMetrics)
@@ -714,4 +719,33 @@ func (a *Agent) handleSchedulePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeHostJSON(w, http.StatusOK, req)
+}
+
+func (a *Agent) handleFollowGet(w http.ResponseWriter, r *http.Request) {
+	s, err := LoadState(a.Host.stateFile())
+	if err != nil {
+		writeHostError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]any{"pack_id": s.PackID, "follow": s.PackID == "" || a.Host.FollowEnabled(s.PackID)})
+}
+
+func (a *Agent) handleFollowPut(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Follow bool `json:"follow"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	s, err := LoadState(a.Host.stateFile())
+	if err != nil || s.PackID == "" {
+		writeHostError(w, http.StatusConflict, "no pack is running yet")
+		return
+	}
+	if err := a.Host.SetFollow(s.PackID, req.Follow); err != nil {
+		writeHostError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]any{"pack_id": s.PackID, "follow": req.Follow})
 }
