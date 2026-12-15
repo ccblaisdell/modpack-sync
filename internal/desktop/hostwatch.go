@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -37,13 +38,17 @@ type HostEvent struct {
 	Text string    `json:"text"`
 }
 
-// hostWatch keeps the latest metrics per host and the newest alert each host has
-// already shown, so each alert is announced once.
+// hostFeedMax is how many recent events are kept per host for the server feed.
+const hostFeedMax = 50
+
+// hostWatch keeps the latest metrics per host, the newest alert each host has
+// already shown so each alert is announced once, and each host's recent events.
 type hostWatch struct {
 	mu      sync.Mutex
 	metrics map[string]HostMetrics
 	seen    map[string]int
 	online  map[string]bool
+	events  map[string][]HostEvent // newest first, at most hostFeedMax
 }
 
 func (s *Service) hostMetricsFor(hostID string) *HostMetrics {
@@ -53,6 +58,35 @@ func (s *Service) hostMetricsFor(hostID string) *HostMetrics {
 		return &m
 	}
 	return nil
+}
+
+// hostEventsFor returns a copy of a host's recent events, newest first.
+func (s *Service) hostEventsFor(hostID string) []HostEvent {
+	s.hw.mu.Lock()
+	defer s.hw.mu.Unlock()
+	return append([]HostEvent(nil), s.hw.events[hostID]...)
+}
+
+// mergeHostEvents adds the incoming events that cur does not have yet, and returns
+// the new feed (newest first, capped at hostFeedMax) with the events that were
+// added, in the order they came.
+func mergeHostEvents(cur, incoming []HostEvent) (feed, added []HostEvent) {
+	have := make(map[int]bool, len(cur)+len(incoming))
+	for _, e := range cur {
+		have[e.ID] = true
+	}
+	for _, e := range incoming {
+		if !have[e.ID] {
+			have[e.ID] = true
+			added = append(added, e)
+		}
+	}
+	feed = append(append([]HostEvent(nil), cur...), added...)
+	sort.SliceStable(feed, func(i, j int) bool { return feed[i].ID > feed[j].ID })
+	if len(feed) > hostFeedMax {
+		feed = feed[:hostFeedMax]
+	}
+	return feed, added
 }
 
 // watchHosts polls the online hosts until ctx is done.
@@ -122,11 +156,20 @@ func (s *Service) pollHost(ctx context.Context, hostID, name string) {
 	}
 	var announce []string
 	s.hw.mu.Lock()
+	// Only events newer than the newest one seen so far are new. Older ones that
+	// have left the feed must not come back as news.
+	var fresh []HostEvent
 	for _, e := range events {
 		if e.ID > s.hw.seen[hostID] {
+			fresh = append(fresh, e)
 			s.hw.seen[hostID] = e.ID
 		}
-		if known {
+	}
+	feed, added := mergeHostEvents(s.hw.events[hostID], fresh)
+	s.hw.events[hostID] = feed
+	// The first poll fills the feed but announces nothing.
+	if known {
+		for _, e := range added {
 			announce = append(announce, name+": "+e.Text)
 		}
 	}

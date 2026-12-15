@@ -99,7 +99,7 @@ func New(opts Options) *Service {
 		cli:      client.NewPool(serverList(opts.Config), opts.Config.PublishToken),
 		poker:    &pack.Poker{AppRunning: opts.AppRunning},
 		trigger:  make(chan struct{}, 1),
-		hw:       hostWatch{metrics: map[string]HostMetrics{}, seen: map[string]int{}, online: map[string]bool{}},
+		hw:       hostWatch{metrics: map[string]HostMetrics{}, seen: map[string]int{}, online: map[string]bool{}, events: map[string][]HostEvent{}},
 		notified: map[string]bool{},
 	}
 }
@@ -360,6 +360,7 @@ func (s *Service) State(ctx context.Context) State {
 			st.Hosts = hostViews(hosts, time.Now())
 			for i := range st.Hosts {
 				st.Hosts[i].Metrics = s.hostMetricsFor(st.Hosts[i].HostID)
+				st.Hosts[i].Events = s.hostEventsFor(st.Hosts[i].HostID)
 			}
 		}
 	}

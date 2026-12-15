@@ -47,6 +47,8 @@ type HostView struct {
 	URL       string    `json:"url"`
 	// Metrics is the latest sample from the host, when it has been read.
 	Metrics *HostMetrics `json:"metrics,omitempty"`
+	// Events is the host's recent events, newest first, including joins and leaves.
+	Events []HostEvent `json:"events,omitempty"`
 }
 
 func hostViews(recs []client.HostRecord, now time.Time) []HostView {
