@@ -160,6 +160,9 @@ func (h *Host) Start(ctx context.Context) error {
 	if !h.composeExists() {
 		return errors.New("no pack has been synced yet")
 	}
+	if err := h.clearPauseMarker(); err != nil {
+		return err
+	}
 	_, err := h.Runner.Run(ctx, h.Cfg.Root, "docker", "compose", "-f", h.composeFile(), "up", "-d")
 	return err
 }
