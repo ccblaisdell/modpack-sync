@@ -219,6 +219,35 @@ func TestCreateWorldHappyPath(t *testing.T) {
 	}
 }
 
+func TestNewWorldPropertiesDifficulty(t *testing.T) {
+	cases := map[string]struct {
+		spec    NewWorldSpec
+		want    string
+		written bool
+	}{
+		"hardcore overrides easy":   {NewWorldSpec{Hardcore: true, Difficulty: "easy"}, "hard", true},
+		"hardcore with blank":       {NewWorldSpec{Hardcore: true}, "hard", true},
+		"hardcore false keeps easy": {NewWorldSpec{Hardcore: false, Difficulty: "easy"}, "easy", true},
+		"blank leaves it alone":     {NewWorldSpec{}, "", false},
+	}
+	for what, c := range cases {
+		set, _ := newWorldProperties(c.spec)
+		got, ok := set["difficulty"]
+		if ok != c.written || got != c.want {
+			t.Errorf("%s: difficulty = %q, written %v; want %q, written %v", what, got, ok, c.want, c.written)
+		}
+	}
+
+	// Validate accepts hardcore with another difficulty and leaves the spec's difficulty alone.
+	spec := NewWorldSpec{Name: "Hard", Hardcore: true, Difficulty: "easy"}
+	if err := spec.Validate(); err != nil {
+		t.Errorf("hardcore with easy: %v", err)
+	}
+	if spec.Difficulty != "easy" {
+		t.Errorf("Validate changed difficulty to %q", spec.Difficulty)
+	}
+}
+
 func TestCreateWorldDownloadsDatapacks(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/a/Fancy.zip" || r.URL.Path == "/b/Fancy.zip" {

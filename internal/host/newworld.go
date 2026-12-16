@@ -384,8 +384,9 @@ func (h *Host) abortNewWorld(ctx context.Context, s State, prev map[string]strin
 	return cause
 }
 
-// newWorldProperties returns the server.properties changes for a new world. A blank
-// difficulty or game mode, and a zero max world size, leave the current value alone.
+// newWorldProperties returns the server.properties changes for a new world. Hardcore
+// always writes difficulty hard. A blank difficulty or game mode, and a zero max world
+// size, leave the current value alone.
 func newWorldProperties(spec NewWorldSpec) (map[string]string, []string) {
 	structures := true
 	if spec.GenerateStructures != nil {
@@ -398,7 +399,10 @@ func newWorldProperties(spec NewWorldSpec) (map[string]string, []string) {
 		"generate-structures": strconv.FormatBool(structures),
 		"hardcore":            strconv.FormatBool(spec.Hardcore),
 	}
-	if spec.Difficulty != "" {
+	switch {
+	case spec.Hardcore:
+		set["difficulty"] = "hard"
+	case spec.Difficulty != "":
 		set["difficulty"] = spec.Difficulty
 	}
 	if spec.Gamemode != "" {
