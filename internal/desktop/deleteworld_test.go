@@ -42,9 +42,9 @@ func TestHostDeleteWorldSendsDeleteWithToken(t *testing.T) {
 	dh := &deleteWorldHost{}
 	hostSrv := httptest.NewServer(dh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	if err := r.svc.HostDeleteWorld(r.ctx, "mbp2015", "Skyblock Adventure"); err != nil {
+	if err := r.svc.HostDeleteWorld(r.ctx, "host1", "Skyblock Adventure"); err != nil {
 		t.Fatal(err)
 	}
 	dh.mu.Lock()
@@ -62,9 +62,9 @@ func TestHostDeleteWorldSurfacesHostError(t *testing.T) {
 	dh := &deleteWorldHost{status: http.StatusConflict, errText: "the world is running; switch away first"}
 	hostSrv := httptest.NewServer(dh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	err := r.svc.HostDeleteWorld(r.ctx, "mbp2015", "Skyblock")
+	err := r.svc.HostDeleteWorld(r.ctx, "host1", "Skyblock")
 	if err == nil || !strings.Contains(err.Error(), "the world is running") {
 		t.Errorf("err = %v, want the host's 409 message", err)
 	}
@@ -75,10 +75,10 @@ func TestHostDeleteWorldRejectsBadNameWithoutCalling(t *testing.T) {
 	dh := &deleteWorldHost{}
 	hostSrv := httptest.NewServer(dh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
 	for _, name := range []string{"", "   ", " Sky", "-sky", "../sky", "a/b", strings.Repeat("a", 41)} {
-		if err := r.svc.HostDeleteWorld(r.ctx, "mbp2015", name); err == nil {
+		if err := r.svc.HostDeleteWorld(r.ctx, "host1", name); err == nil {
 			t.Errorf("%q: no error", name)
 		}
 	}
@@ -94,11 +94,11 @@ func TestDeleteWorldRoute(t *testing.T) {
 	dh := &deleteWorldHost{status: http.StatusConflict, errText: "the world is running"}
 	hostSrv := httptest.NewServer(dh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 	h := Handler(r.svc, testUIHost)
 
 	// The host refuses with 409; the route reports it as a 400 with the message.
-	body := `{"host_id":"mbp2015","world":"Skyblock"}`
+	body := `{"host_id":"host1","world":"Skyblock"}`
 	post := httptest.NewRequest("POST", "/api/host/delete-world", strings.NewReader(body))
 	post.Host = testUIHost
 	post.Header.Set("X-PackShare", "1")
@@ -122,7 +122,7 @@ func TestDeleteWorldRoute(t *testing.T) {
 		t.Errorf("delete route: %d %s", rec.Code, rec.Body.String())
 	}
 
-	bad := httptest.NewRequest("POST", "/api/host/delete-world", strings.NewReader(`{"host_id":"mbp2015","world":"../sky"}`))
+	bad := httptest.NewRequest("POST", "/api/host/delete-world", strings.NewReader(`{"host_id":"host1","world":"../sky"}`))
 	bad.Host = testUIHost
 	bad.Header.Set("X-PackShare", "1")
 	rec = httptest.NewRecorder()

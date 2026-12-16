@@ -37,16 +37,16 @@ func TestHostModsAndExclude(t *testing.T) {
 	mh := &modsHost{}
 	hostSrv := httptest.NewServer(mh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	list, err := r.svc.HostMods(r.ctx, "mbp2015")
+	list, err := r.svc.HostMods(r.ctx, "host1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(list.Mods) != 2 || list.Mods[1].Excluded != true || list.Mods[0].Excluded {
 		t.Errorf("mods = %+v", list.Mods)
 	}
-	if err := r.svc.HostSetExcluded(r.ctx, "mbp2015", "mods/a.jar", true); err != nil {
+	if err := r.svc.HostSetExcluded(r.ctx, "host1", "mods/a.jar", true); err != nil {
 		t.Fatal(err)
 	}
 	mh.mu.Lock()

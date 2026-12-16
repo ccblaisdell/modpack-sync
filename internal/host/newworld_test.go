@@ -394,7 +394,7 @@ func TestCheckNewWorldConflicts(t *testing.T) {
 
 func TestNewWorldEndpoints(t *testing.T) {
 	h, _, root := newWorldSetup(t, nil)
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 
 	opts := call(t, srv, http.MethodGet, "/api/worlds/new-options", "", nil)
@@ -432,7 +432,7 @@ func TestNewWorldNeedsRecordedSettings(t *testing.T) {
 	if err := SaveState(h.stateFile(), State{PackID: "xgcqe8qo"}); err != nil {
 		t.Fatal(err)
 	}
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 	if resp := call(t, srv, http.MethodPost, "/api/worlds", agentToken, map[string]any{"name": "Skyblock"}); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("no settings: %d, want 422", resp.StatusCode)

@@ -156,8 +156,8 @@ func TestDescriptionSetAndClear(t *testing.T) {
 
 	// Without an author in the body, the PC name header is used.
 	body := `{"text":"from header"}`
-	rec := commDo(e, http.MethodPut, "/api/packs/"+commPackID+"/description", testToken, body, map[string]string{client.PCHeader: "Rory's PC"})
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"by":"Rory's PC"`) {
+	rec := commDo(e, http.MethodPut, "/api/packs/"+commPackID+"/description", testToken, body, map[string]string{client.PCHeader: "Alex's PC"})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"by":"Alex's PC"`) {
 		t.Fatalf("PUT with header author: status %d body %s", rec.Code, rec.Body)
 	}
 }
@@ -171,12 +171,12 @@ func TestCommentAddDelete(t *testing.T) {
 		t.Fatalf("comment 1 = %+v", c1)
 	}
 	// No author in the body: the PC name header is used.
-	rec := commDo(e, http.MethodPost, "/api/packs/"+commPackID+"/comments", testToken, `{"text":" Second "}`, map[string]string{client.PCHeader: "Rory PC"})
+	rec := commDo(e, http.MethodPost, "/api/packs/"+commPackID+"/comments", testToken, `{"text":" Second "}`, map[string]string{client.PCHeader: "Alex PC"})
 	var c2 Comment
 	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &c2) != nil {
 		t.Fatalf("POST with header author: status %d body %s", rec.Code, rec.Body)
 	}
-	if c2.ID != 2 || c2.Author != "Rory PC" || c2.Text != "Second" {
+	if c2.ID != 2 || c2.Author != "Alex PC" || c2.Text != "Second" {
 		t.Fatalf("comment 2 = %+v", c2)
 	}
 
@@ -272,7 +272,7 @@ func TestCommunityActivity(t *testing.T) {
 	e := newEnv(t, 0)
 	publishCommPack(t, e, "", testFile{path: "mods/a-1.0.jar", content: "a"})
 	putDescription(t, e, "Hello", "Sam")
-	postComment(t, e, "Nice", "Rory PC")
+	postComment(t, e, "Nice", "Alex PC")
 
 	list := activityList(t, e, "")
 	if countKind(list, kindDescribed) != 1 || countKind(list, kindCommented) != 1 {
@@ -285,7 +285,7 @@ func TestCommunityActivity(t *testing.T) {
 				t.Fatalf("described entry = %+v", a)
 			}
 		case kindCommented:
-			if a.Actor != "Rory PC" || a.Text != "Rory PC commented on Community Pack" {
+			if a.Actor != "Alex PC" || a.Text != "Alex PC commented on Community Pack" {
 				t.Fatalf("commented entry = %+v", a)
 			}
 		}
@@ -300,7 +300,7 @@ func TestCommunityReplicaMirrors(t *testing.T) {
 
 	putDescription(t, p.env, "Mirror me", "Sam")
 	postComment(t, p.env, "one", "Sam")
-	postComment(t, p.env, "two", "Rory")
+	postComment(t, p.env, "two", "Alex")
 	if rec := commDo(p.env, http.MethodDelete, "/api/packs/"+commPackID+"/comments/1", testToken, "", nil); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete on primary: status %d", rec.Code)
 	}

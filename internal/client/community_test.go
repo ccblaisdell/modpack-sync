@@ -123,7 +123,7 @@ func ptrTime(t time.Time) *time.Time { return &t }
 func TestCommunityRoundTrip(t *testing.T) {
 	f, srv := newFakeCommunity(t)
 	c := New(srv.URL, "tok")
-	c.PCName = "Colby's PC"
+	c.PCName = "Sam's PC"
 	ctx := context.Background()
 
 	got, err := c.Community(ctx, "abc")
@@ -133,18 +133,18 @@ func TestCommunityRoundTrip(t *testing.T) {
 	if got.Description.Text != "" || got.Description.At != nil || len(got.Comments) != 0 {
 		t.Errorf("empty pack community = %+v", got)
 	}
-	if f.lastAuth != "Bearer tok" || f.lastPC != "Colby's PC" {
+	if f.lastAuth != "Bearer tok" || f.lastPC != "Sam's PC" {
 		t.Errorf("headers auth=%q pc=%q", f.lastAuth, f.lastPC)
 	}
 
-	d, err := c.SetDescription(ctx, "abc", "A cozy pack", "Colby")
+	d, err := c.SetDescription(ctx, "abc", "A cozy pack", "Sam")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Text != "A cozy pack" || d.By != "Colby" || d.At == nil {
+	if d.Text != "A cozy pack" || d.By != "Sam" || d.At == nil {
 		t.Errorf("SetDescription = %+v", d)
 	}
-	if !strings.Contains(f.lastBody, `"author":"Colby"`) || !strings.Contains(f.lastBody, `"text":"A cozy pack"`) {
+	if !strings.Contains(f.lastBody, `"author":"Sam"`) || !strings.Contains(f.lastBody, `"text":"A cozy pack"`) {
 		t.Errorf("description body = %s", f.lastBody)
 	}
 
@@ -173,7 +173,7 @@ func TestCommunityRoundTrip(t *testing.T) {
 		t.Errorf("deleting a missing comment: err = %v, want 404", err)
 	}
 
-	if _, err := c.SetDescription(ctx, "abc", "", "Colby"); err != nil {
+	if _, err := c.SetDescription(ctx, "abc", "", "Sam"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := c.Community(ctx, "abc"); got.Description.Text != "" {
@@ -227,10 +227,10 @@ func TestPoolCommunityFallsBackToReplica(t *testing.T) {
 	if _, err := p.Changelog(ctx, "abc"); err != nil {
 		t.Fatalf("Changelog through pool: %v", err)
 	}
-	if _, err := p.SetDescription(ctx, "abc", "hi", "Colby"); err != nil {
+	if _, err := p.SetDescription(ctx, "abc", "hi", "Sam"); err != nil {
 		t.Fatalf("SetDescription through pool: %v", err)
 	}
-	if _, err := p.AddComment(ctx, "abc", "hi", "Colby"); err != nil {
+	if _, err := p.AddComment(ctx, "abc", "hi", "Sam"); err != nil {
 		t.Fatalf("AddComment through pool: %v", err)
 	}
 	if err := p.DeleteComment(ctx, "abc", 1); err != nil {
@@ -261,7 +261,7 @@ func TestPoolAddCommentNotRetried(t *testing.T) {
 	}))
 	defer srv.Close()
 	p, _ := newTestPool(srv.URL)
-	if _, err := p.AddComment(context.Background(), "abc", "hi", "Colby"); err == nil {
+	if _, err := p.AddComment(context.Background(), "abc", "hi", "Sam"); err == nil {
 		t.Fatal("expected an error when the server drops the request")
 	}
 	if n := posts.Load(); n != 1 {

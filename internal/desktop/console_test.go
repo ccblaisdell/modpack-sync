@@ -38,17 +38,17 @@ func TestHostConsoleCommandsAndPlayers(t *testing.T) {
 	ch := &consoleHost{}
 	hostSrv := httptest.NewServer(ch)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	out, err := r.svc.HostCommand(r.ctx, "mbp2015", "say hi")
+	out, err := r.svc.HostCommand(r.ctx, "host1", "say hi")
 	if err != nil || out != "Made the server stop" {
 		t.Fatalf("command: %q, %v", out, err)
 	}
-	text, err := r.svc.HostConsole(r.ctx, "mbp2015", 50, "")
+	text, err := r.svc.HostConsole(r.ctx, "host1", 50, "")
 	if err != nil || text != "[INFO] started" {
 		t.Fatalf("console: %q, %v", text, err)
 	}
-	pl, err := r.svc.HostPlayerList(r.ctx, "mbp2015")
+	pl, err := r.svc.HostPlayerList(r.ctx, "host1")
 	if err != nil || pl.Count != 1 || pl.Players[0] != "alice" {
 		t.Fatalf("players: %+v, %v", pl, err)
 	}

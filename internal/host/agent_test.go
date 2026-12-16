@@ -51,7 +51,7 @@ func newAgentEnv(t *testing.T, runner Runner) (*Agent, *fakeSource, *httptest.Se
 	addBlobs(src, v1)
 	rep := &fakeReporter{}
 	h := &Host{Cfg: DefaultConfig(root), Source: src, Runner: runner}
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "Minecraft (MBP)", URL: "http://x:8766", Token: agentToken, Report: rep}
+	a := &Agent{Host: h, HostID: "host1", Name: "Minecraft server", URL: "http://x:8766", Token: agentToken, Report: rep}
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
 	t.Cleanup(a.Wait)

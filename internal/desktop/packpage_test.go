@@ -17,7 +17,7 @@ import (
 	"github.com/ccblaisdell/modpack-sync/internal/notify"
 )
 
-const packPageTestPC = "Colby's PC"
+const packPageTestPC = "Sam's PC"
 
 // fakePackServer implements the community and changelog endpoints for one pack, "abc".
 type fakePackServer struct {

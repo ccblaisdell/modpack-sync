@@ -31,8 +31,8 @@ const operationTimeout = 20 * time.Minute
 // time, because each one stops, swaps or starts the same server.
 type Agent struct {
 	Host   *Host
-	HostID string // name on the Pack Share server, e.g. "mbp2015"
-	Name   string // display name, e.g. "Minecraft (MBP)"
+	HostID string // name on the Pack Share server, e.g. "host1"
+	Name   string // display name, e.g. "Minecraft server"
 	URL    string // where PC apps reach this API
 	Token  string // publish token; required for every write
 	Report Reporter

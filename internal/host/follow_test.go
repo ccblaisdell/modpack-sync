@@ -43,7 +43,7 @@ func followSetup(t *testing.T, runner Runner) (*Agent, *fakeSource) {
 		t.Fatal(err)
 	}
 	src.latest = 2
-	return &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}, src
+	return &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}, src
 }
 
 func TestApplyRule(t *testing.T) {
