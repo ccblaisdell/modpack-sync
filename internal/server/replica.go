@@ -117,6 +117,10 @@ func (s *Server) syncReplica(ctx context.Context) error {
 		remote[p.PackID] = true
 		if err := s.mirrorPack(ctx, c, p.PackID); err != nil {
 			errs = append(errs, fmt.Errorf("pack %s: %w", p.PackID, err))
+			continue
+		}
+		if err := s.mirrorCommunity(ctx, c, p.PackID); err != nil {
+			errs = append(errs, fmt.Errorf("community of pack %s: %w", p.PackID, err))
 		}
 	}
 
@@ -324,4 +328,57 @@ func (s *Server) handleReplicaStatus(w http.ResponseWriter, r *http.Request) {
 		LastError: lastErr,
 		Packs:     packs,
 	})
+}
+
+// fetchCommunity reads a pack's description and comments from the primary. It
+// returns errNoPack if the primary does not have the pack.
+func fetchCommunity(ctx context.Context, c *client.Client, id string) (Community, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/packs/"+id+"/community", nil)
+	if err != nil {
+		return Community{}, err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return Community{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return Community{}, errNoPack
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Community{}, fmt.Errorf("primary answered %d for the community file", resp.StatusCode)
+	}
+	var out Community
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out); err != nil {
+		return Community{}, err
+	}
+	if out.Comments == nil {
+		out.Comments = []Comment{}
+	}
+	return out, nil
+}
+
+// mirrorCommunity replaces the local description and comments of a pack with the
+// primary's. A pack that is gone on either side is skipped; the unshare sync handles it.
+func (s *Server) mirrorCommunity(ctx context.Context, c *client.Client, id string) error {
+	remote, err := fetchCommunity(ctx, c, id)
+	if errors.Is(err, errNoPack) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	next := int64(1)
+	for _, cm := range remote.Comments {
+		next = max(next, cm.ID+1)
+	}
+	cf := communityFile{Community: remote, NextCommentID: next}
+	err = s.updateCommunity(id, func(local *communityFile) error {
+		*local = cf
+		return nil
+	})
+	if errors.Is(err, errNoPack) {
+		return nil
+	}
+	return err
 }

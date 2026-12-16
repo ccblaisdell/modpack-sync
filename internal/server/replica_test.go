@@ -214,6 +214,9 @@ func TestReplicaRefusesWrites(t *testing.T) {
 		{"create request", http.MethodPost, "/api/requests", []byte(`{"pc_id":"` + pcA + `","instance":"curseforge/Skyblock","requested_by":"x"}`)},
 		{"patch request", http.MethodPatch, "/api/requests/req-1", []byte(`{"status":"done"}`)},
 		{"put host", http.MethodPut, "/api/hosts/host-two", hostBody},
+		{"put description", http.MethodPut, "/api/packs/" + replicaPackID + "/description", []byte(`{"text":"x","author":"x"}`)},
+		{"post comment", http.MethodPost, "/api/packs/" + replicaPackID + "/comments", []byte(`{"text":"x","author":"x"}`)},
+		{"delete comment", http.MethodDelete, "/api/packs/" + replicaPackID + "/comments/1", nil},
 	}
 	for _, w := range writes {
 		for _, token := range []string{"", testToken} {

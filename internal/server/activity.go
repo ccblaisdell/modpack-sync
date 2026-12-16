@@ -39,6 +39,8 @@ const (
 const (
 	kindPublished   = "published"
 	kindUnshared    = "unshared"
+	kindDescribed   = "described"
+	kindCommented   = "commented"
 	kindSynced      = "synced"
 	kindServerPack  = "server-pack"
 	kindServerState = "server-state"

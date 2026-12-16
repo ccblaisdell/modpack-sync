@@ -48,6 +48,7 @@ type Server struct {
 	modsMu        sync.Mutex // serializes stored mod lists and their index
 	hostMu        sync.Mutex // serializes host reports and their change records
 	activityMu    sync.Mutex // serializes appends to, trims of and reads of the activity log
+	communityMu   sync.Mutex // serializes read-modify-write of packs/<id>/community.json
 	activityNext  int64      // id of the next activity entry
 	activityLines int        // lines in the activity log
 	now           func() time.Time
@@ -101,6 +102,11 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /api/packs/{id}/versions", s.handleListVersions)
 	s.mux.HandleFunc("GET /api/packs/{id}/versions/latest", s.handleGetLatest)
 	s.mux.HandleFunc("GET /api/packs/{id}/versions/{n}", s.handleGetVersion)
+	s.mux.HandleFunc("GET /api/packs/{id}/community", s.handleGetCommunity)
+	s.mux.HandleFunc("GET /api/packs/{id}/changelog", s.handleGetChangelog)
+	s.writeRoute("PUT /api/packs/{id}/description", s.handlePutDescription)
+	s.writeRoute("POST /api/packs/{id}/comments", s.handlePostComment)
+	s.writeRoute("DELETE /api/packs/{id}/comments/{cid}", s.handleDeleteComment)
 	s.writeRoute("POST /api/packs/{id}/versions", s.handlePublish)
 	s.writeRoute("DELETE /api/packs/{id}", s.handleUnsharePack)
 	s.mux.HandleFunc("GET /api/unshared", s.handleListUnshared)
