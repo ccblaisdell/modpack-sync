@@ -59,6 +59,8 @@ type Agent struct {
 //	GET  /api/worlds                  saved worlds of the running pack (open)
 //	PUT  /api/worlds/{name}           upload a world zip; ?overwrite=1 replaces (token)
 //	POST /api/worlds/{name}/activate  switch to a saved world (token)
+//	GET  /api/worlds/new-options      choices for the New world form (open)
+//	POST /api/worlds {NewWorldSpec}   create a new world and switch to it (token)
 //	GET  /api/worlds/{name}/download  zip of a saved world (open)
 //	GET  /api/backups                 backup archives (open)
 //	POST /api/command {command}       run a server console command, returns the reply (token)
@@ -93,6 +95,8 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("GET /api/worlds", a.handleWorlds)
 	mux.HandleFunc("PUT /api/worlds/{name}", a.write(a.handleUpload))
 	mux.HandleFunc("POST /api/worlds/{name}/activate", a.write(a.handleActivate))
+	mux.HandleFunc("GET /api/worlds/new-options", a.handleNewWorldOptions)
+	mux.HandleFunc("POST /api/worlds", a.write(a.handleNewWorld))
 	mux.HandleFunc("GET /api/worlds/{name}/download", a.handleDownload)
 	mux.HandleFunc("GET /api/backups", a.handleBackups)
 	mux.HandleFunc("POST /api/command", a.write(a.handleCommand))
@@ -357,6 +361,44 @@ func (a *Agent) handleActivate(w http.ResponseWriter, r *http.Request) {
 	a.start("activate "+name, requestActor(r), fixed("switched the server to world "+name, func(ctx context.Context) error {
 		return a.Host.Activate(ctx, name)
 	}), w)
+}
+
+// handleNewWorldOptions lists what the New world form offers. It changes nothing.
+func (a *Agent) handleNewWorldOptions(w http.ResponseWriter, r *http.Request) {
+	writeHostJSON(w, http.StatusOK, a.Host.NewWorldOptions())
+}
+
+// handleNewWorld checks the spec in the request, then creates the world in the background.
+// Conflicts are answered now, so the caller does not have to read the activity log.
+func (a *Agent) handleNewWorld(w http.ResponseWriter, r *http.Request) {
+	var spec NewWorldSpec
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&spec); err != nil {
+		writeHostError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	if err := spec.Validate(); err != nil {
+		writeHostError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := a.Host.CheckNewWorld(spec); err != nil {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, ErrWorldExists), errors.Is(err, ErrWorldActive):
+			status = http.StatusConflict
+		case errors.Is(err, ErrNoPack), errors.Is(err, errNoSettings):
+			status = http.StatusUnprocessableEntity
+		}
+		writeHostError(w, status, err.Error())
+		return
+	}
+	a.start("create world "+spec.Name, requestActor(r), func(ctx context.Context) (string, error) {
+		text, err := a.Host.CreateWorld(ctx, spec)
+		if text == "" {
+			// Failed before the world was made; the log reads "tried to create", not "created".
+			text = "tried to create world " + spec.Name
+		}
+		return text, err
+	}, w)
 }
 
 // handleDownload streams a saved world as a zip. Downloading the running world

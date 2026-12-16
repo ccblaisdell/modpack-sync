@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -315,6 +316,49 @@ func (s *Service) hostPost(ctx context.Context, hostID, path string, body []byte
 		return nil
 	}
 	return hostError(rec, resp)
+}
+
+// newWorldNameRE is the world name rule the host enforces (internal/host worldNameRE).
+var newWorldNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$`)
+
+// HostNewWorldOptions returns the host's choices for a new world: level types,
+// game rules and defaults. The body is passed through as the host sent it.
+func (s *Service) HostNewWorldOptions(ctx context.Context, hostID string) (json.RawMessage, error) {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodGet, "/api/worlds/new-options", nil, "", false, hostHTTP)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, hostError(rec, resp)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(data) {
+		return nil, fmt.Errorf("%s sent a bad world options reply", rec.Name)
+	}
+	return json.RawMessage(data), nil
+}
+
+// HostCreateWorld asks a host to generate a new world and switch to it. spec is
+// the JSON object the host expects; its name is checked here before anything is sent.
+func (s *Service) HostCreateWorld(ctx context.Context, hostID string, spec json.RawMessage) error {
+	var head struct {
+		Name *string `json:"name"`
+	}
+	if err := json.Unmarshal(spec, &head); err != nil || head.Name == nil {
+		return errors.New("the new world needs a name")
+	}
+	if !newWorldNameRE.MatchString(*head.Name) {
+		return errors.New("world names are 1 to 40 letters, digits, spaces, _, . or -, and start with a letter or digit")
+	}
+	return s.hostPost(ctx, hostID, "/api/worlds", spec, http.StatusAccepted)
 }
 
 // LocalWorlds lists the worlds in an instance's saves folder: folders with a level.dat.
