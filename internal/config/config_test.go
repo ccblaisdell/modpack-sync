@@ -213,3 +213,13 @@ func TestAutoUpdateDefaultsOn(t *testing.T) {
 		t.Error("auto_update false should turn it off")
 	}
 }
+
+func TestAddHostServersDefaultsOn(t *testing.T) {
+	if !Defaults().AddHostServersEnabled() {
+		t.Error("add_host_servers should be on by default")
+	}
+	off := false
+	if (Config{AddHostServers: &off}).AddHostServersEnabled() {
+		t.Error("add_host_servers false should turn it off")
+	}
+}

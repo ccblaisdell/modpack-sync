@@ -38,6 +38,9 @@ type Config struct {
 	PCName string `json:"pc_name"`
 	// AutoUpdate turns off the automatic update check when set to false. Unset means on.
 	AutoUpdate *bool `json:"auto_update,omitempty"`
+	// AddHostServers turns off adding the family Minecraft server to each
+	// instance's multiplayer list when set to false. Unset means on.
+	AddHostServers *bool `json:"add_host_servers,omitempty"`
 	// HostURLs pins each Minecraft host's address (host ID -> base URL), trusted
 	// on first use. The host token is only sent to the pinned address.
 	HostURLs map[string]string `json:"host_urls,omitempty"`
@@ -45,6 +48,10 @@ type Config struct {
 
 // AutoUpdateEnabled reports whether the app should update itself.
 func (c Config) AutoUpdateEnabled() bool { return c.AutoUpdate == nil || *c.AutoUpdate }
+
+// AddHostServersEnabled reports whether the app should add the Minecraft hosts to
+// each instance's server list.
+func (c Config) AddHostServersEnabled() bool { return c.AddHostServers == nil || *c.AddHostServers }
 
 // Defaults returns the settings used when the file is missing. Load fills in
 // the PC identity, which Defaults leaves empty.

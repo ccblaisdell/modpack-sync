@@ -139,6 +139,10 @@ The PC also pins each host's address in `config.json` under `host_urls` (host ID
 
 The app checks for a new version 2 minutes after it starts, and then every 6 hours. A failed check waits the full 6 hours before the next one. To turn the checks off, set `"auto_update": false` in `config.json`. The PC list reports each PC's app version.
 
+### Minecraft hosts in the Multiplayer list (add_host_servers)
+
+Each time it syncs, the app adds every Minecraft host that has reported recently to the Multiplayer server list (`servers.dat`) of every instance that is not running, in both Modrinth and CurseForge. The entry's address is the host's machine on port 25565, and its name is the host's name. The host then shows on the Multiplayer screen even when LAN discovery misses it. The app only adds or updates entries and never removes them. An entry whose name matches but whose address differs gets the new address, and the game's other settings and icons are kept. A `servers.dat` that cannot be read is left alone, and the app logs the problem. To turn this off, set `"add_host_servers": false` in `config.json`.
+
 ### Reaching the server away from home (fallback_servers)
 
 `server` is always tried first. If it does not answer within 3 seconds, the app tries each address in `fallback_servers` in order and uses the first one that answers. While it is on a fallback, the app checks `server` again every 5 minutes and switches back once it is reachable. If the server in use stops answering, the app picks again straight away. The Pack Share window says "Connected through backup route" while a fallback is in use.

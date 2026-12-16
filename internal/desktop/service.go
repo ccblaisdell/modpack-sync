@@ -75,6 +75,12 @@ type Service struct {
 
 	// pinMu guards opts.Config.HostURLs, the host addresses pinned on first use.
 	pinMu sync.Mutex
+
+	// hsErrs is the last error logged for each instance folder when adding the
+	// Minecraft hosts to its server list, guarded by hsMu. It keeps a persistent
+	// error from being logged on every pass.
+	hsMu   sync.Mutex
+	hsErrs map[string]string
 }
 
 // New returns a Service. It does not start the loop; call Run.
@@ -103,6 +109,7 @@ func New(opts Options) *Service {
 		trigger:  make(chan struct{}, 1),
 		hw:       hostWatch{metrics: map[string]HostMetrics{}, seen: map[string]int{}, online: map[string]bool{}, events: map[string][]HostEvent{}},
 		notified: map[string]bool{},
+		hsErrs:   map[string]string{},
 	}
 }
 
@@ -184,6 +191,7 @@ func (s *Service) pass(ctx context.Context) {
 	s.scanLocal(s.opts.Launchers())
 	if ctx.Err() == nil {
 		s.pushInventory(ctx)
+		s.ensureHostServers(ctx)
 	}
 }
 
