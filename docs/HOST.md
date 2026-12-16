@@ -116,7 +116,8 @@ All routes are on port 8766. "Open" means no token is needed on the LAN. "Token"
 | `POST /api/start`, `/api/stop`, `/api/restart` | token | Container control. Stop saves the running world. |
 | `GET /api/worlds`, `PUT /api/worlds/{name}[?overwrite=1]`, `POST /api/worlds/{name}/activate`, `GET /api/worlds/{name}/download` | open / token | List, upload a zip, switch, download |
 | `GET /api/worlds/new-options` | open | Choices for the New world form: world types, game rules, current difficulty and game mode |
-| `POST /api/worlds {NewWorldSpec}` | token | Save the running world and start a new one, in the background. 409 if the name is taken, 422 if no pack is running |
+| `POST /api/worlds {NewWorldSpec}` | token | Save the running world and start a new one, in the background. `bonus_chest: true` places the spawn bonus chest after the world starts. 409 if the name is taken, 422 if no pack is running |
+| `DELETE /api/worlds/{name}` | token | Back up a saved world (before-swap archive), then delete it. 404 if there is no such saved world, 409 if it is the running world, 422 if no pack is running. Nothing is deleted if the backup fails |
 | `GET /api/backups`, `POST /api/backups/now`, `POST /api/backups/{name}/restore` | open / token | Backups; restore makes a new saved world |
 | `GET /api/players`, `POST /api/command {command}`, `GET /api/console?lines=&q=` | open / token / token | Online players, console commands over RCON, log lines (optionally filtered) |
 | `GET /api/access`, `POST /api/access {action, name}` | open / token | Whitelist, operators, bans |
@@ -133,6 +134,8 @@ Only one operation runs at a time. A second write returns 409 with the running o
 
 - **Switching packs** saves the running world under the old pack, backs it up, then loads the new pack's most recent world, or starts a new world if it has none.
 - **Switching worlds** saves the running world and backs it up first.
+- **Deleting** a saved world backs it up first, as a before-swap backup, so it can be restored later. The running world cannot be deleted; switch to another world first. If the backup fails, the world is kept.
+- **Bonus chest** (New world, `bonus_chest`): vanilla servers have no setting for it, so the host places the chest itself. After the server starts, it saves the world, reads the spawn from `level.dat`, loads that chunk, places the chest, and releases the chunk. A failure leaves the world created and is reported as an error.
 - **Restore** makes a new saved world from a backup. It does not change the running world; switch to it when you want to.
 - **Stopping** gives the server up to 2 minutes to save the world (`stop_grace_period: 2m` in `compose.yaml`). Docker kills the server only after that.
 - **Backups** run daily. Backup file names include the pack ID: `<stamp>__<pack>__<kind>__<world>.tar.gz`. Older names without a pack ID still work.

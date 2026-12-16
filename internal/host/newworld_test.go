@@ -3,11 +3,14 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -16,12 +19,18 @@ type startSpy struct {
 	healthRunner
 	file    string
 	atStart string
+	onStart func() // called as the server starts, to make the files a real server would write
 }
 
 func (r *startSpy) Run(ctx context.Context, dir, name string, args ...string) (string, error) {
-	if strings.HasSuffix(name+" "+strings.Join(args, " "), " up -d") && r.file != "" {
-		b, _ := os.ReadFile(r.file)
-		r.atStart = string(b)
+	if strings.HasSuffix(name+" "+strings.Join(args, " "), " up -d") {
+		if r.onStart != nil {
+			r.onStart()
+		}
+		if r.file != "" {
+			b, _ := os.ReadFile(r.file)
+			r.atStart = string(b)
+		}
 	}
 	return r.healthRunner.Run(ctx, dir, name, args...)
 }
@@ -30,9 +39,15 @@ func (r *startSpy) Run(ctx context.Context, dir, name string, args ...string) (s
 // RCON server that answers replies, and a server.properties with generation settings.
 func newWorldSetup(t *testing.T, replies map[string][]string) (*Host, *startSpy, string) {
 	t.Helper()
+	return newWorldSetupRecording(t, replies, nil)
+}
+
+// newWorldSetupRecording is newWorldSetup with record called for each RCON command.
+func newWorldSetupRecording(t *testing.T, replies map[string][]string, record func(string)) (*Host, *startSpy, string) {
+	t.Helper()
 	root := t.TempDir()
 	cfg := DefaultConfig(root)
-	cfg.RCONPort = fakeRCON(t, "secret", replies)
+	cfg.RCONPort = fakeRCONRecording(t, "secret", replies, record)
 	spy := &startSpy{}
 	h := &Host{Cfg: cfg, Runner: spy}
 	writeFile(t, filepath.Join(root, "rcon.password"), "secret\n")
@@ -421,5 +436,128 @@ func TestNewWorldNeedsRecordedSettings(t *testing.T) {
 	srv := newTestServer(t, a)
 	if resp := call(t, srv, http.MethodPost, "/api/worlds", agentToken, map[string]any{"name": "Skyblock"}); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("no settings: %d, want 422", resp.StatusCode)
+	}
+}
+
+// rconLog collects the RCON commands a fake server receives, in order.
+type rconLog struct {
+	mu   sync.Mutex
+	cmds []string
+}
+
+func (l *rconLog) add(c string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.cmds = append(l.cmds, c)
+}
+
+func (l *rconLog) list() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.cmds...)
+}
+
+// chestCommands keeps the commands that place or load the bonus chest.
+func chestCommands(cmds []string) []string {
+	var out []string
+	for _, c := range cmds {
+		if strings.HasPrefix(c, "save-all") || strings.HasPrefix(c, "forceload") || strings.HasPrefix(c, "execute") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// bonusSetblock is the command that places the chest at x, z.
+func bonusSetblock(x, z int) string {
+	return fmt.Sprintf(`execute in minecraft:overworld positioned %d 0 %d positioned over world_surface run setblock ~ ~ ~ minecraft:chest{LootTable:"minecraft:chests/spawn_bonus_chest"}`, x, z)
+}
+
+// spawnLevelDat makes the world's level.dat appear when the server starts, with the spawn at x, z.
+func spawnLevelDat(t *testing.T, spy *startSpy, root, world string, x, z int) {
+	spy.onStart = func() {
+		writeLevelDat(t, filepath.Join(root, "data", world, "level.dat"), nbtLegacySpawn(int32(x), 64, int32(z)))
+	}
+}
+
+func TestCreateWorldBonusChest(t *testing.T) {
+	var log rconLog
+	h, spy, root := newWorldSetupRecording(t, map[string][]string{"seed": {"Seed: [4242]"}}, log.add)
+	spawnLevelDat(t, spy, root, "Skyblock", 8, -24)
+
+	text, err := h.CreateWorld(context.Background(), NewWorldSpec{Name: "Skyblock", BonusChest: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "created world Skyblock (seed 4242), bonus chest at 8 -24"; text != want {
+		t.Errorf("text = %q, want %q", text, want)
+	}
+	want := []string{"save-all flush", "forceload add 8 -24", bonusSetblock(8, -24), "forceload remove 8 -24"}
+	if got := chestCommands(log.list()); !slices.Equal(got, want) {
+		t.Errorf("chest commands:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestBonusChestFailureKeepsWorld(t *testing.T) {
+	var log rconLog
+	h, spy, root := newWorldSetupRecording(t, map[string][]string{
+		bonusSetblock(8, -24): {"Unknown or incomplete command, see below for error"},
+	}, log.add)
+	spawnLevelDat(t, spy, root, "Skyblock", 8, -24)
+
+	text, err := h.CreateWorld(context.Background(), NewWorldSpec{Name: "Skyblock", BonusChest: true})
+	if err == nil || !strings.Contains(err.Error(), "the bonus chest could not be placed") {
+		t.Fatalf("err = %v, want the bonus chest error", err)
+	}
+	if strings.Contains(text, "bonus chest at") || !strings.HasPrefix(text, "created world Skyblock") {
+		t.Errorf("text = %q", text)
+	}
+	if s, _ := LoadState(h.stateFile()); s.World != "Skyblock" {
+		t.Errorf("state world = %q, want Skyblock", s.World)
+	}
+	got := chestCommands(log.list())
+	setblocks := 0
+	for _, c := range got {
+		if c == bonusSetblock(8, -24) {
+			setblocks++
+		}
+	}
+	if setblocks != 1+bonusChestRetries {
+		t.Errorf("setblock tried %d times, want %d", setblocks, 1+bonusChestRetries)
+	}
+	if last := got[len(got)-1]; last != "forceload remove 8 -24" {
+		t.Errorf("last chest command = %q, want the chunk released", last)
+	}
+}
+
+func TestBonusChestWithoutLevelDat(t *testing.T) {
+	var log rconLog
+	h, _, _ := newWorldSetupRecording(t, nil, log.add)
+	text, err := h.CreateWorld(context.Background(), NewWorldSpec{Name: "Skyblock", BonusChest: true})
+	if err == nil || !strings.Contains(err.Error(), "the bonus chest could not be placed") {
+		t.Fatalf("err = %v, want the bonus chest error", err)
+	}
+	if text != "created world Skyblock" {
+		t.Errorf("text = %q", text)
+	}
+	for _, c := range chestCommands(log.list()) {
+		if !strings.HasPrefix(c, "save-all") {
+			t.Errorf("command %q sent without a spawn to place the chest at", c)
+		}
+	}
+}
+
+func TestBonusChestOffSendsNothing(t *testing.T) {
+	var log rconLog
+	h, _, _ := newWorldSetupRecording(t, nil, log.add)
+	text, err := h.CreateWorld(context.Background(), NewWorldSpec{Name: "Skyblock"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(text, "bonus") {
+		t.Errorf("text = %q", text)
+	}
+	if got := chestCommands(log.list()); len(got) != 0 {
+		t.Errorf("chest commands with the option off: %q", got)
 	}
 }

@@ -14,6 +14,11 @@ import (
 // fakeRCON runs an RCON server on a random localhost port. replies maps a command
 // to the parts of its reply, so long replies can be split across packets.
 func fakeRCON(t *testing.T, password string, replies map[string][]string) int {
+	return fakeRCONRecording(t, password, replies, nil)
+}
+
+// fakeRCONRecording is fakeRCON that also passes each non-empty command it receives to record.
+func fakeRCONRecording(t *testing.T, password string, replies map[string][]string, record func(string)) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -26,13 +31,13 @@ func fakeRCON(t *testing.T, password string, replies map[string][]string) int {
 			if err != nil {
 				return
 			}
-			go serveRCON(conn, password, replies)
+			go serveRCON(conn, password, replies, record)
 		}
 	}()
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-func serveRCON(conn net.Conn, password string, replies map[string][]string) {
+func serveRCON(conn net.Conn, password string, replies map[string][]string, record func(string)) {
 	defer conn.Close()
 	id, typ, body, err := readRCON(conn)
 	if err != nil || typ != rconAuth {
@@ -55,6 +60,9 @@ func serveRCON(conn net.Conn, password string, replies map[string][]string) {
 		if body == "" {
 			writeRCON(conn, id, rconResponse, "")
 			continue
+		}
+		if record != nil {
+			record(body)
 		}
 		for _, part := range replies[body] {
 			writeRCON(conn, id, rconResponse, part)

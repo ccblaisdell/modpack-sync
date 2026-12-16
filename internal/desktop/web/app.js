@@ -2027,9 +2027,15 @@
       var b = el("button", { type: "button", class: "secondary", text: w.active ? "Running" : "Switch to" });
       b.disabled = !canAct || w.active;
       b.addEventListener("click", function () { activateWorld(h, w.name); });
+      var actions = [b];
+      if (canAct && !w.active) {
+        var del = el("button", { type: "button", class: "danger", text: "Delete" });
+        del.addEventListener("click", function () { deleteWorld(h, w.name); });
+        actions.push(del);
+      }
       box.appendChild(el("div", { class: "host-world" }, [
         el("span", null, [el("span", { class: "host-world-name", text: w.name }), el("span", { class: "host-busy", text: "  " + fmtBytes(w.size_bytes) })]),
-        b
+        el("span", { class: "host-world-actions" }, actions)
       ]));
     });
 
@@ -2079,6 +2085,22 @@
       api("/api/host/activate", { host_id: h.host_id, world: name }).then(function () {
         toast("Switching to " + name + "…");
         setTimeout(function () { loadWorlds(h.host_id); }, 4000);
+      }).catch(function (e) { toast(e.message); });
+    });
+  }
+
+  // deleteWorld removes a saved world. The host backs it up first, so Backups can restore it.
+  function deleteWorld(h, name) {
+    confirmDialog({
+      title: "Delete the world " + name + "?",
+      body: "A backup is saved first, so you can bring it back from Backups with Restore as new world.",
+      ok: "Delete",
+      danger: true
+    }).then(function (ok) {
+      if (!ok) return;
+      api("/api/host/delete-world", { host_id: h.host_id, world: name }).then(function () {
+        toast("Deleted " + name + ".");
+        loadWorlds(h.host_id);
       }).catch(function (e) { toast(e.message); });
     });
   }
@@ -2236,6 +2258,8 @@
     box.appendChild(el("label", { class: "check" }, [f.structures, el("span", { text: "Generate structures" })]));
     f.hardcore = el("input", { type: "checkbox" });
     box.appendChild(el("label", { class: "check" }, [f.hardcore, el("span", { text: "Hardcore" })]));
+    f.bonus = el("input", { type: "checkbox" });
+    box.appendChild(el("label", { class: "check" }, [f.bonus, el("span", { text: "Bonus chest" }), el("span", { class: "nw-help", text: "Places a chest with starter loot at the world spawn." })]));
 
     f.difficulty = el("select");
     NW_DIFFICULTIES.forEach(function (d) { f.difficulty.appendChild(el("option", { value: d, text: d })); });
@@ -2344,6 +2368,7 @@
       generator_settings: flat ? f.gen.value.trim() : "",
       generate_structures: f.structures.checked,
       hardcore: f.hardcore.checked,
+      bonus_chest: f.bonus.checked,
       difficulty: f.hardcore.checked ? "hard" : f.difficulty.value,
       gamemode: f.gamemode.value,
       max_world_size: maxSize,

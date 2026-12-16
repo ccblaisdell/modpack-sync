@@ -318,6 +318,32 @@ func (s *Service) hostPost(ctx context.Context, hostID, path string, body []byte
 	return hostError(rec, resp)
 }
 
+// hostDelete sends an authorized DELETE to a host and expects one status.
+func (s *Service) hostDelete(ctx context.Context, hostID, path string, want int) error {
+	rec, err := s.hostTarget(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	resp, err := s.callHost(ctx, rec, http.MethodDelete, path, nil, "", true, hostHTTP)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == want {
+		return nil
+	}
+	return hostError(rec, resp)
+}
+
+// HostDeleteWorld deletes a saved world on a host. The host saves a backup first, so
+// the world can be restored from Backups. The host refuses the running world (409).
+func (s *Service) HostDeleteWorld(ctx context.Context, hostID, name string) error {
+	if !newWorldNameRE.MatchString(name) {
+		return errors.New("world names are 1 to 40 letters, digits, spaces, _, . or -, and start with a letter or digit")
+	}
+	return s.hostDelete(ctx, hostID, "/api/worlds/"+url.PathEscape(name), http.StatusOK)
+}
+
 // newWorldNameRE is the world name rule the host enforces (internal/host worldNameRE).
 var newWorldNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$`)
 

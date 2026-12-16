@@ -397,3 +397,99 @@ func TestAgentWorldUploadListAndDownload(t *testing.T) {
 	}
 	_ = root
 }
+
+func TestDeleteWorldBacksUpThenRemoves(t *testing.T) {
+	h, root := running(t, "")
+	if err := h.ImportWorld("Old", makeZip(t, worldFiles("")), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.DeleteWorld("Old"); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(root, "worlds", "xgcqe8qo", "Old")) {
+		t.Error("saved folder still there after delete")
+	}
+	backups, _ := os.ReadDir(filepath.Join(root, "backups"))
+	if len(backups) != 1 || !strings.HasSuffix(backups[0].Name(), "__xgcqe8qo__before-swap__Old.tar.gz") {
+		t.Errorf("backups = %v, want one before-swap archive of Old", backups)
+	}
+}
+
+func TestDeleteWorldRefusesActiveAndMissing(t *testing.T) {
+	h, root := running(t, "live")
+	writeFile(t, filepath.Join(root, "data", "live", "level.dat"), "x")
+	if err := h.DeleteWorld("live"); !errors.Is(err, ErrWorldActive) {
+		t.Errorf("active world: %v, want ErrWorldActive", err)
+	}
+	if !exists(filepath.Join(root, "data", "live", "level.dat")) {
+		t.Error("active world was touched")
+	}
+	if err := h.DeleteWorld("Missing"); !errors.Is(err, ErrNoWorld) {
+		t.Errorf("missing world: %v, want ErrNoWorld", err)
+	}
+	if err := h.DeleteWorld("../escape"); err == nil {
+		t.Error("bad name: want error")
+	}
+}
+
+func TestDeleteWorldKeepsWorldWhenBackupFails(t *testing.T) {
+	h, root := running(t, "")
+	if err := h.ImportWorld("Keep", makeZip(t, worldFiles("")), false); err != nil {
+		t.Fatal(err)
+	}
+	// A file where the backups folder should be makes the backup fail.
+	writeFile(t, filepath.Join(root, "backups"), "not a folder")
+	if err := h.DeleteWorld("Keep"); err == nil {
+		t.Fatal("want the backup error")
+	}
+	if !exists(filepath.Join(root, "worlds", "xgcqe8qo", "Keep", "level.dat")) {
+		t.Error("world deleted although its backup failed")
+	}
+}
+
+func TestAgentWorldDelete(t *testing.T) {
+	h, root := running(t, "")
+	if err := h.ImportWorld("Old", makeZip(t, worldFiles("")), false); err != nil {
+		t.Fatal(err)
+	}
+	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	srv := newTestServer(t, a)
+
+	if resp := call(t, srv, http.MethodDelete, "/api/worlds/Old", "", nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("no token: %d, want 401", resp.StatusCode)
+	}
+	if resp := call(t, srv, http.MethodDelete, "/api/worlds/Missing", agentToken, nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("missing: %d, want 404", resp.StatusCode)
+	}
+	if resp := call(t, srv, http.MethodDelete, "/api/worlds/world", agentToken, nil); resp.StatusCode != http.StatusConflict {
+		t.Errorf("running world: %d, want 409", resp.StatusCode)
+	}
+	if resp := call(t, srv, http.MethodDelete, "/api/worlds/.hidden", agentToken, nil); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("bad name: %d, want 400", resp.StatusCode)
+	}
+	resp := call(t, srv, http.MethodDelete, "/api/worlds/Old", agentToken, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete: %d, want 200", resp.StatusCode)
+	}
+	var body map[string]string
+	json.NewDecoder(resp.Body).Decode(&body)
+	if body["deleted"] != "Old" {
+		t.Errorf("body = %v", body)
+	}
+	if exists(filepath.Join(root, "worlds", "xgcqe8qo", "Old")) {
+		t.Error("world still saved after delete")
+	}
+}
+
+func TestAgentWorldDeleteActiveIsConflict(t *testing.T) {
+	h, root := running(t, "live")
+	writeFile(t, filepath.Join(root, "worlds", "xgcqe8qo", "live", "level.dat"), "x")
+	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	srv := newTestServer(t, a)
+	if resp := call(t, srv, http.MethodDelete, "/api/worlds/live", agentToken, nil); resp.StatusCode != http.StatusConflict {
+		t.Errorf("active world: %d, want 409", resp.StatusCode)
+	}
+	if !exists(filepath.Join(root, "worlds", "xgcqe8qo", "live", "level.dat")) {
+		t.Error("active world's saved copy was deleted")
+	}
+}
