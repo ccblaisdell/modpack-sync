@@ -30,7 +30,7 @@ type Config struct {
 	RCONPort int
 }
 
-// DefaultConfig is the layout used on the MBP.
+// DefaultConfig is the layout used on the host machine.
 func DefaultConfig(root string) Config {
 	return Config{
 		Root:          root,

@@ -62,9 +62,9 @@ func TestNewWorldOptionsPassThrough(t *testing.T) {
 	nh := &newWorldHost{}
 	hostSrv := httptest.NewServer(nh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	raw, err := r.svc.HostNewWorldOptions(r.ctx, "mbp2015")
+	raw, err := r.svc.HostNewWorldOptions(r.ctx, "host1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,10 +85,10 @@ func TestHostCreateWorldSendsSpecWithToken(t *testing.T) {
 	nh := &newWorldHost{}
 	hostSrv := httptest.NewServer(nh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
 	spec := testSpec("Skyblock 2")
-	if err := r.svc.HostCreateWorld(r.ctx, "mbp2015", spec); err != nil {
+	if err := r.svc.HostCreateWorld(r.ctx, "host1", spec); err != nil {
 		t.Fatal(err)
 	}
 	nh.mu.Lock()
@@ -109,9 +109,9 @@ func TestHostCreateWorldSurfacesHostError(t *testing.T) {
 	nh := &newWorldHost{status: http.StatusConflict, errText: `a world named "Skyblock" already exists`}
 	hostSrv := httptest.NewServer(nh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	err := r.svc.HostCreateWorld(r.ctx, "mbp2015", testSpec("Skyblock"))
+	err := r.svc.HostCreateWorld(r.ctx, "host1", testSpec("Skyblock"))
 	if err == nil || !strings.Contains(err.Error(), `already exists`) {
 		t.Errorf("err = %v, want the host's 409 message", err)
 	}
@@ -122,7 +122,7 @@ func TestHostCreateWorldRejectsBadNameWithoutCalling(t *testing.T) {
 	nh := &newWorldHost{}
 	hostSrv := httptest.NewServer(nh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
 	long := strings.Repeat("a", 41)
 	for name, spec := range map[string]string{
@@ -138,7 +138,7 @@ func TestHostCreateWorldRejectsBadNameWithoutCalling(t *testing.T) {
 		"not json":    `Sky`,
 		"empty input": ``,
 	} {
-		if err := r.svc.HostCreateWorld(r.ctx, "mbp2015", json.RawMessage(spec)); err == nil {
+		if err := r.svc.HostCreateWorld(r.ctx, "host1", json.RawMessage(spec)); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
@@ -154,10 +154,10 @@ func TestNewWorldRoutes(t *testing.T) {
 	nh := &newWorldHost{}
 	hostSrv := httptest.NewServer(nh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 	h := Handler(r.svc, testUIHost)
 
-	get := httptest.NewRequest("GET", "/api/host/new-world-options?host_id=mbp2015", nil)
+	get := httptest.NewRequest("GET", "/api/host/new-world-options?host_id=host1", nil)
 	get.Host = testUIHost
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, get)
@@ -165,7 +165,7 @@ func TestNewWorldRoutes(t *testing.T) {
 		t.Errorf("options route: %d %s", rec.Code, rec.Body.String())
 	}
 
-	body := `{"host_id":"mbp2015","spec":` + string(testSpec("Skyblock")) + `}`
+	body := `{"host_id":"host1","spec":` + string(testSpec("Skyblock")) + `}`
 	post := httptest.NewRequest("POST", "/api/host/new-world", strings.NewReader(body))
 	post.Host = testUIHost
 	post.Header.Set("X-PackShare", "1")
@@ -176,7 +176,7 @@ func TestNewWorldRoutes(t *testing.T) {
 		t.Errorf("create route: %d %s", rec.Code, rec.Body.String())
 	}
 
-	bad := httptest.NewRequest("POST", "/api/host/new-world", strings.NewReader(`{"host_id":"mbp2015","spec":{"name":""}}`))
+	bad := httptest.NewRequest("POST", "/api/host/new-world", strings.NewReader(`{"host_id":"host1","spec":{"name":""}}`))
 	bad.Host = testUIHost
 	bad.Header.Set("X-PackShare", "1")
 	rec = httptest.NewRecorder()

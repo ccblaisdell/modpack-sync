@@ -86,7 +86,7 @@ func TestSetExcludedRejectsUnknownAndNonMods(t *testing.T) {
 
 func TestModsEndpointsAndAuth(t *testing.T) {
 	h, _, _ := modPack(t)
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 
 	list := call(t, srv, http.MethodGet, "/api/mods", "", nil)

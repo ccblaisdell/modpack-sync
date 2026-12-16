@@ -32,7 +32,7 @@ func TestCrashReportsListAndRead(t *testing.T) {
 
 func TestCrashEndpoints(t *testing.T) {
 	h := &Host{Cfg: DefaultConfig(t.TempDir()), Runner: &fakeRunner{}}
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 	if resp := call(t, srv, http.MethodGet, "/api/crash-reports", "", nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("no token: %d, want 401", resp.StatusCode)

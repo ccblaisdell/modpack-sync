@@ -62,7 +62,7 @@ func TestReadPropertiesMissingFile(t *testing.T) {
 
 func TestPropertiesEndpoints(t *testing.T) {
 	h := propsHost(t, "difficulty=easy\n")
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 	if resp := call(t, srv, http.MethodGet, "/api/properties", "", nil); resp.StatusCode != http.StatusOK {
 		t.Errorf("GET: %d", resp.StatusCode)

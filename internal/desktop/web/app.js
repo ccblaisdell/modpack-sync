@@ -1530,7 +1530,7 @@
       row.textKey = textKey;
       row.text.textContent = "";
       var rest = e.text;
-      // The actor's name is bold when the sentence starts with it, as in "Colby added Create".
+      // The actor's name is bold when the sentence starts with it, as in "Sam added Create".
       if (e.actor && e.text.indexOf(e.actor) === 0) {
         var after = e.text.charAt(e.actor.length);
         if (!after || !/[A-Za-z0-9]/.test(after)) {

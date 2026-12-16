@@ -324,7 +324,7 @@ func TestRestoreRejectsUnsafeArchives(t *testing.T) {
 
 func TestBackupRestoreEndpoints(t *testing.T) {
 	h, _ := backupHost(t)
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 	if resp := call(t, srv, http.MethodPost, "/api/backups/now", "", nil); resp.StatusCode != 401 {
 		t.Errorf("backup without token: %d, want 401", resp.StatusCode)

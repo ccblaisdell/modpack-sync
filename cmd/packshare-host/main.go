@@ -34,7 +34,7 @@ const usage = `usage:
   packshare-host start [--root DIR]
   packshare-host stop [--root DIR]
   packshare-host status [--root DIR]
-  packshare-host serve --url http://HOST:8766 [--addr :8766] [--name "Minecraft (MBP)"] [--host-id mbp2015] [--server URL[,URL...]] [--root DIR] [--token-file FILE]
+  packshare-host serve --url http://HOST:8766 [--addr :8766] [--name "Minecraft server"] [--host-id host1] [--server URL[,URL...]] [--root DIR] [--token-file FILE]
 
 --server defaults to $PACKSHARE_SERVER. --root defaults to /srv/packshare-host.
 serve needs two tokens. The host token (for PC apps) comes from $PACKSHARE_HOST_TOKEN or --token-file (default <root>/host-token). The publish token (to report to the Pack Share server) comes from $PACKSHARE_PUBLISH_TOKEN or <root>/publish-token.
@@ -140,9 +140,9 @@ func cmdServe(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addCommon(fs, &c)
 	addr := fs.String("addr", ":8766", "address to listen on")
-	url := fs.String("url", "", "address PC apps use to reach this host, for example http://100.109.253.87:8766 (required)")
+	url := fs.String("url", "", "address PC apps use to reach this host, for example http://100.64.0.1:8766 (required)")
 	name := fs.String("name", "Minecraft host", "name shown in the Pack Share app")
-	hostID := fs.String("host-id", "mbp2015", "ID on the Pack Share server")
+	hostID := fs.String("host-id", "host1", "ID on the Pack Share server")
 	servers := fs.String("server", os.Getenv("PACKSHARE_SERVER"), "Pack Share server URL, comma-separated for fallbacks")
 	tokenFile := fs.String("token-file", "", "file holding the host token (default <root>/host-token)")
 	if err := fs.Parse(args); err != nil {

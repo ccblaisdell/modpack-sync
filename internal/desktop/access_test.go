@@ -36,16 +36,16 @@ func TestHostAccessListAndChange(t *testing.T) {
 	ah := &accessHost{}
 	hostSrv := httptest.NewServer(ah)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	list, err := r.svc.HostAccess(r.ctx, "mbp2015")
+	list, err := r.svc.HostAccess(r.ctx, "host1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(list.Whitelist, ",") != "bob" || strings.Join(list.Banned, ",") != "troll" {
 		t.Errorf("access = %+v", list)
 	}
-	if err := r.svc.HostAccessChange(r.ctx, "mbp2015", "ban", "troll2"); err != nil {
+	if err := r.svc.HostAccessChange(r.ctx, "host1", "ban", "troll2"); err != nil {
 		t.Fatal(err)
 	}
 	ah.mu.Lock()

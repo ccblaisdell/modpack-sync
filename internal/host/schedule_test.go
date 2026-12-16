@@ -56,7 +56,7 @@ func TestSaveScheduleValidatesAndKeepsLastRun(t *testing.T) {
 
 func TestScheduleEndpoints(t *testing.T) {
 	h := &Host{Cfg: DefaultConfig(t.TempDir()), Runner: &fakeRunner{}}
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 	if resp := call(t, srv, http.MethodPut, "/api/schedule", "", map[string]any{"enabled": true, "at": "04:00"}); resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("no token: %d", resp.StatusCode)

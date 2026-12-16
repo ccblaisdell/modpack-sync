@@ -9,7 +9,7 @@ test:
 vet:
 	go vet ./...
 
-# Linux amd64 build of the Minecraft host agent for the MBP (mbp2015).
+# Linux amd64 build of the Minecraft host agent for the host machine (host1).
 host:
 	mkdir -p dist
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/packshare-host-linux-amd64 ./cmd/packshare-host

@@ -37,16 +37,16 @@ func TestHostPropertiesGetAndSet(t *testing.T) {
 	ph := &propsHostFake{}
 	hostSrv := httptest.NewServer(ph)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	props, err := r.svc.HostPropertiesGet(r.ctx, "mbp2015")
+	props, err := r.svc.HostPropertiesGet(r.ctx, "host1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(props.Specs) != 1 || props.Values["pvp"] != "false" {
 		t.Errorf("props = %+v", props)
 	}
-	if err := r.svc.HostPropertiesSet(r.ctx, "mbp2015", map[string]string{"pvp": "true"}); err != nil {
+	if err := r.svc.HostPropertiesSet(r.ctx, "host1", map[string]string{"pvp": "true"}); err != nil {
 		t.Fatal(err)
 	}
 	ph.mu.Lock()

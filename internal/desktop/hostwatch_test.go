@@ -46,7 +46,7 @@ func TestHostAlertsAnnounceOnceAndMetricsReachState(t *testing.T) {
 	ah := &alertHost{events: []HostEvent{{ID: 1, Kind: "stopped", Text: "old alert"}}}
 	hostSrv := httptest.NewServer(ah)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
 	// First poll: the existing alert is recorded, not announced.
 	r.svc.pollHosts(r.ctx)
@@ -77,7 +77,7 @@ func TestHostGoingSilentIsAnnouncedOnce(t *testing.T) {
 	ah := &alertHost{}
 	hostSrv := httptest.NewServer(ah)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
 	r.svc.pollHosts(r.ctx) // online
 	r.svc.notifyWG.Wait()
@@ -85,8 +85,8 @@ func TestHostGoingSilentIsAnnouncedOnce(t *testing.T) {
 		t.Fatalf("online host announced: %q", r.notesSnapshot())
 	}
 	// The host stops reporting: its record is now an hour old.
-	rec := `{"host_id":"mbp2015","last_seen":"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + `","name":"Minecraft (MBP)","url":"` + hostSrv.URL + `","state":"running"}`
-	if err := os.WriteFile(filepath.Join(r.dataDir, "hosts", "mbp2015.json"), []byte(rec), 0o644); err != nil {
+	rec := `{"host_id":"host1","last_seen":"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + `","name":"Minecraft server","url":"` + hostSrv.URL + `","state":"running"}`
+	if err := os.WriteFile(filepath.Join(r.dataDir, "hosts", "host1.json"), []byte(rec), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r.svc.pollHosts(r.ctx)
@@ -107,7 +107,7 @@ func TestHostEventFeedNewestFirstAndAnnouncesNewOnce(t *testing.T) {
 	}}
 	hostSrv := httptest.NewServer(ah)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
 	// First poll fills the feed with the existing events and announces none.
 	r.svc.pollHosts(r.ctx)
@@ -148,7 +148,7 @@ func TestHostEventFeedCappedAndNoDuplicates(t *testing.T) {
 	}
 	hostSrv := httptest.NewServer(ah)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
 	r.svc.pollHosts(r.ctx)
 	r.svc.notifyWG.Wait()
@@ -220,7 +220,7 @@ func TestHostActionsAreFedButNotAnnounced(t *testing.T) {
 	ah := &alertHost{events: []HostEvent{{ID: 1, Kind: "joined", Text: "Pat joined"}}}
 	hostSrv := httptest.NewServer(ah)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 	r.svc.pollHosts(r.ctx)
 	r.svc.notifyWG.Wait()
 

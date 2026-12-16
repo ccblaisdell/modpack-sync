@@ -50,16 +50,16 @@ func TestHostWorldListAndActivate(t *testing.T) {
 	wh := &worldHost{}
 	hostSrv := httptest.NewServer(wh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	list, err := r.svc.HostWorldList(r.ctx, "mbp2015")
+	list, err := r.svc.HostWorldList(r.ctx, "host1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if list.Active != "world" || len(list.Worlds) != 1 || list.Worlds[0].Name != "Skyblock" {
 		t.Errorf("list = %+v", list)
 	}
-	if err := r.svc.HostActivate(r.ctx, "mbp2015", "Skyblock Adventure"); err != nil {
+	if err := r.svc.HostActivate(r.ctx, "host1", "Skyblock Adventure"); err != nil {
 		t.Fatal(err)
 	}
 	wh.mu.Lock()
@@ -102,9 +102,9 @@ func TestHostUploadWorldStreamsZip(t *testing.T) {
 	wh := &worldHost{}
 	hostSrv := httptest.NewServer(wh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	if err := r.svc.HostUploadWorld(r.ctx, "mbp2015", "curseforge/pack-a", "Survival", "Survival copy"); err != nil {
+	if err := r.svc.HostUploadWorld(r.ctx, "host1", "curseforge/pack-a", "Survival", "Survival copy"); err != nil {
 		t.Fatal(err)
 	}
 	wh.mu.Lock()
@@ -133,9 +133,9 @@ func TestHostUploadRefusesWhileMinecraftRuns(t *testing.T) {
 	wh := &worldHost{}
 	hostSrv := httptest.NewServer(wh)
 	t.Cleanup(hostSrv.Close)
-	registerHost(t, r, "mbp2015", hostSrv.URL)
+	registerHost(t, r, "host1", hostSrv.URL)
 
-	err := r.svc.HostUploadWorld(r.ctx, "mbp2015", "curseforge/pack-a", "Survival", "S")
+	err := r.svc.HostUploadWorld(r.ctx, "host1", "curseforge/pack-a", "Survival", "S")
 	if err == nil || !strings.Contains(err.Error(), "close Minecraft") {
 		t.Errorf("err = %v, want the Minecraft-running refusal", err)
 	}

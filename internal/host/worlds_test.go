@@ -348,7 +348,7 @@ func TestSyncPackChangeLoadsNewPacksSavedWorld(t *testing.T) {
 
 func TestAgentWorldUploadListAndDownload(t *testing.T) {
 	h, root := running(t, "")
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 
 	body, _ := os.ReadFile(makeZip(t, worldFiles("Skyblock/")))
@@ -452,7 +452,7 @@ func TestAgentWorldDelete(t *testing.T) {
 	if err := h.ImportWorld("Old", makeZip(t, worldFiles("")), false); err != nil {
 		t.Fatal(err)
 	}
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 
 	if resp := call(t, srv, http.MethodDelete, "/api/worlds/Old", "", nil); resp.StatusCode != http.StatusUnauthorized {
@@ -484,7 +484,7 @@ func TestAgentWorldDelete(t *testing.T) {
 func TestAgentWorldDeleteActiveIsConflict(t *testing.T) {
 	h, root := running(t, "live")
 	writeFile(t, filepath.Join(root, "worlds", "xgcqe8qo", "live", "level.dat"), "x")
-	a := &Agent{Host: h, HostID: "mbp2015", Name: "x", URL: "http://x", Token: agentToken}
+	a := &Agent{Host: h, HostID: "host1", Name: "x", URL: "http://x", Token: agentToken}
 	srv := newTestServer(t, a)
 	if resp := call(t, srv, http.MethodDelete, "/api/worlds/live", agentToken, nil); resp.StatusCode != http.StatusConflict {
 		t.Errorf("active world: %d, want 409", resp.StatusCode)
