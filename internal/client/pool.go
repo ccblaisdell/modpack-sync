@@ -287,3 +287,31 @@ func (p *Pool) ListActivity(ctx context.Context, limit int) ([]Activity, error) 
 func (p *Pool) ListHosts(ctx context.Context) ([]HostRecord, error) {
 	return call(ctx, p, true, func(c *Client) ([]HostRecord, error) { return c.ListHosts(ctx) })
 }
+
+// Community is Client.Community on the chosen server.
+func (p *Pool) Community(ctx context.Context, packID string) (Community, error) {
+	return call(ctx, p, true, func(c *Client) (Community, error) { return c.Community(ctx, packID) })
+}
+
+// SetDescription is Client.SetDescription on the chosen server. Setting the same text again is harmless, so it may retry.
+func (p *Pool) SetDescription(ctx context.Context, packID, text, author string) (Description, error) {
+	return call(ctx, p, true, func(c *Client) (Description, error) { return c.SetDescription(ctx, packID, text, author) })
+}
+
+// AddComment is Client.AddComment on the chosen server. It is not retried, so a comment is never posted twice.
+func (p *Pool) AddComment(ctx context.Context, packID, text, author string) (Comment, error) {
+	return call(ctx, p, false, func(c *Client) (Comment, error) { return c.AddComment(ctx, packID, text, author) })
+}
+
+// DeleteComment is Client.DeleteComment on the chosen server. Deleting twice only changes a 204 to a 404, so it may retry.
+func (p *Pool) DeleteComment(ctx context.Context, packID string, id int64) error {
+	_, err := call(ctx, p, true, func(c *Client) (struct{}, error) {
+		return struct{}{}, c.DeleteComment(ctx, packID, id)
+	})
+	return err
+}
+
+// Changelog is Client.Changelog on the chosen server.
+func (p *Pool) Changelog(ctx context.Context, packID string) ([]ChangelogEntry, error) {
+	return call(ctx, p, true, func(c *Client) ([]ChangelogEntry, error) { return c.Changelog(ctx, packID) })
+}
