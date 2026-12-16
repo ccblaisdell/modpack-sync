@@ -33,7 +33,7 @@
   // Routes: #/packs, or #/server/<sub> for the server tabs. The server UI targets the first host.
   var SERVER_SUBS = ["overview", "worlds", "console", "players", "mods", "settings"];
   var ROUTE_KEY = "packshare.route";
-  var route = { view: "packs", sub: "" };
+  var route = { view: "packs", sub: "", query: "" };
   var needLoad = false;   // the active sub-tab has not loaded its data yet
   var playersCache = {};  // host_id -> {data} or {error}
 
@@ -938,74 +938,99 @@
     api("/api/reveal", { path: path }).catch(function (e) { toast(e.message); });
   }
 
-  // ---- Details drawer: a right-side panel on wide screens, a full-screen sheet on narrow ones.
+  // ---- Pack page: one pack at #/pack?<query>. It replaces the old details drawer. The page loads once
+  // when it opens and is not rebuilt by the 5-second state poll, so an open editor or a half-typed
+  // comment survives. A successful write updates only the part it changed.
 
-  var drawer = $("drawer");
-  var scrim = $("scrim");
-  var dTitle = $("d-title");
-  var dBody = $("d-body");
-  var returnFocus = null;
-  var drawerSeq = 0;
-  var detailArt = { name: "", src: "" };
+  var packArt = { name: "", src: "" };  // the cover of the row that was clicked, used until the details arrive
+  var packFromApp = false;              // a pack was opened from a list in this session, so Back can use history
+  var packSeq = 0;                      // bumps on each open and when the route leaves, so late responses are ignored
 
-  function drawerOpen() { return !drawer.classList.contains("hidden"); }
-
+  // openDetails opens a pack's page. q is the query string /api/details takes.
   function openDetails(q, name, src) {
     if (!q) return;
-    returnFocus = document.activeElement;
-    var seq = ++drawerSeq;
-    detailArt = { name: name || "", src: src || "" };
-    dTitle.textContent = "Pack details";
-    dBody.replaceChildren(el("p", { class: "loading", text: "Loading…" }));
-    drawer.classList.remove("hidden");
-    scrim.classList.remove("hidden");
-    $("d-close").focus({ preventScroll: true });
-    api("/api/details" + q).then(function (d) {
-      if (seq !== drawerSeq || !drawerOpen()) return;
-      renderDetails(d);
+    packArt = { name: name || "", src: src || "" };
+    packFromApp = true;
+    window.location.hash = "#/pack" + q;
+  }
+
+  function openPackPage(query) {
+    var seq = ++packSeq;
+    var art = packArt;
+    packArt = { name: "", src: "" };
+    $("pack-page").replaceChildren(el("p", { class: "loading", text: "Loading…" }));
+    api("/api/details" + query).then(function (d) {
+      if (seq !== packSeq) return;
+      if (!d.pack_id) {
+        renderPackPage(seq, d, art, null, "");
+        return;
+      }
+      api("/api/pack-page?pack_id=" + encodeURIComponent(d.pack_id)).then(function (pp) {
+        if (seq === packSeq) renderPackPage(seq, d, art, pp, "");
+      }, function (e) {
+        // The details still show; the community sections are left out with a note.
+        if (seq === packSeq) renderPackPage(seq, d, art, null, e.message);
+      });
     }).catch(function (e) {
-      if (seq !== drawerSeq || !drawerOpen()) return;
-      dBody.replaceChildren(el("div", { class: "note-box bad", text: "Could not load this pack: " + e.message }));
+      if (seq !== packSeq) return;
+      $("pack-page").replaceChildren(el("div", { class: "note-box bad", text: "Could not load this pack: " + e.message }));
     });
   }
 
-  function closeDetails() {
-    if (!drawerOpen()) return;
-    drawer.classList.add("hidden");
-    scrim.classList.add("hidden");
-    drawerSeq++;
-    var back = returnFocus;
-    returnFocus = null;
-    if (back && back.isConnected && typeof back.focus === "function") back.focus({ preventScroll: true });
-  }
-
-  function renderDetails(d) {
-    dTitle.textContent = "Pack details";
-    var nodes = [];
-
-    var name = d.name || detailArt.name;
-    var src = detailArt.src;
+  // renderPackPage builds the whole page. pp is null for a pack that is not shared, or when
+  // /api/pack-page failed (ppErr says why).
+  function renderPackPage(seq, d, art, pp, ppErr) {
+    var name = d.name || art.name;
+    var src = art.src;
     if (!src && d.pack_id) {
-      // Use the icon of this PC's copy when the details are for a shared pack.
+      // A shared pack shows the icon of this PC's copy.
       var mine = lastState && lastState.local.filter(function (i) { return i.pack_id === d.pack_id && i.icon; })[0];
       if (mine) src = iconURL(mine.instance);
     }
-    var art = makeCover("hero-art");
-    paintArt(art, name, src);
+    var cover = makeCover("hero-art");
+    paintArt(cover, name, src);
     var sub = [d.minecraft ? "Minecraft " + d.minecraft : "", d.loader ? d.loader + (d.loader_version ? " " + d.loader_version : "") : ""].filter(Boolean).join(" · ");
     var hero = el("div", { class: "hero" }, [
-      art,
+      cover,
       el("div", { class: "hero-text" }, [
         el("div", { class: "hero-name", text: name }),
         el("span", { class: "lbadge " + (d.launcher || "plain"), text: launcherName(d.launcher) }),
         sub ? el("div", { class: "hero-sub", text: sub }) : null
       ])
     ]);
-    nodes.push(hero);
 
-    var status = "";
-    if (d.status && STATUS_TEXT[d.status]) status = STATUS_TEXT[d.status];
+    var shared = !!d.pack_id;
+    var page = el("div", { class: "pack-page" }, [hero]);
+    if (!shared) page.appendChild(el("div", { class: "note-box", text: "Share this pack to add a description, changelog and comments." }));
+    if (shared && ppErr) page.appendChild(el("div", { class: "note-box bad", text: "Could not load the description, changelog and comments: " + ppErr }));
+    if (d.error) page.appendChild(el("div", { class: "note-box bad", text: d.error }));
 
+    var main = [];
+    if (pp) {
+      var community = pp.community || {};
+      var ctx = {
+        seq: seq, packId: d.pack_id, author: pp.author || "",
+        desc: community.description || { text: "", by: "", at: null },
+        comments: community.comments || []
+      };
+      main.push(descriptionCard(ctx));
+    }
+    if (shared) main.push(changelogCard(pp && pp.changelog ? pp.changelog : [], d.versions || []));
+    if (pp) main.push(commentsCard(ctx));
+
+    var side = [factsSection(d)];
+    if (d.on_pcs && d.on_pcs.length) side.push(onPCsSection(d.on_pcs));
+    side.push(modsSection(d));
+
+    var cols = el("div", { class: "pack-cols" + (main.length ? "" : " solo") });
+    if (main.length) cols.appendChild(el("div", { class: "pack-main" }, main));
+    cols.appendChild(el("div", { class: "pack-side" }, side));
+    page.appendChild(cols);
+    $("pack-page").replaceChildren(page);
+  }
+
+  function factsSection(d) {
+    var status = d.status && STATUS_TEXT[d.status] ? STATUS_TEXT[d.status] : "";
     var lastPlayed = time(d.last_played)
       ? ago(d.last_played) + " (" + new Date(time(d.last_played)).toLocaleString() + ")"
       : "Never played";
@@ -1028,41 +1053,210 @@
     rows.forEach(function (r) {
       if (r[1]) flat.push(el("dt", { text: r[0] }), el("dd", { text: r[1] }));
     });
-    nodes.push(el("dl", { class: "facts" }, flat));
-    if (d.error) nodes.push(el("div", { class: "note-box bad", text: d.error }));
+    return el("dl", { class: "facts pk-facts" }, flat);
+  }
 
-    if (d.versions && d.versions.length) {
-      nodes.push(el("details", { class: "dsec", open: "" }, [
-        el("summary", { text: "Versions (" + d.versions.length + ")" }),
-        el("ul", { class: "dlist" }, d.versions.map(function (v) {
-          var who = [dateText(v.published_at), v.published_by ? "by " + v.published_by : "", v.files + (v.files === 1 ? " file" : " files")].filter(Boolean).join(" · ");
-          return el("li", null, [
-            el("div", null, [el("strong", { text: "v" + v.version }), el("span", { class: "meta", text: "  " + who })]),
-            v.note ? el("div", { class: "sub", text: v.note }) : null
-          ]);
-        }))
-      ]));
+  function onPCsSection(pcs) {
+    return el("div", { class: "pcard pk-pcs" }, [
+      el("h3", { text: "On these PCs" }),
+      el("ul", { class: "dlist" }, pcs.map(function (p) {
+        var state = !p.unknown_version && p.out_of_date ? "Out of date" : p.unknown_version ? "Version unknown" : "Up to date";
+        var line = el("div", null, [
+          el("strong", { text: p.name + (p.this_pc ? " (this PC)" : "") }),
+          el("span", { class: "tag", text: "v" + (p.version || "?") }),
+          el("span", { class: "tag " + (p.out_of_date ? "bad-text" : ""), text: state }),
+          p.online ? null : el("span", { class: "tag", text: "off" })
+        ]);
+        return el("li", null, [line]);
+      }))
+    ]);
+  }
+
+  // shortDate is "Dec 12", with the year when it is not this year.
+  function shortDate(s) {
+    var t = time(s);
+    if (!t) return "";
+    var d = new Date(t);
+    var opts = { month: "short", day: "numeric" };
+    if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+    return d.toLocaleDateString(undefined, opts);
+  }
+
+  // descriptionCard shows the description, with an editor that saves to the server.
+  function descriptionCard(ctx) {
+    var body = el("div", { class: "pk-body" });
+    var edit = el("button", { type: "button", class: "secondary act", text: "Edit" });
+    var card = el("section", { class: "pcard pk-desc", "aria-labelledby": "pk-desc-title" }, [
+      el("div", { class: "pcard-head" }, [el("h3", { id: "pk-desc-title", text: "Description" }), edit]),
+      body
+    ]);
+
+    function showText() {
+      var desc = ctx.desc || {};
+      var nodes = [el("p", { class: desc.text ? "pdesc" : "pdesc empty", text: desc.text || "No description yet." })];
+      if (desc.at) nodes.push(el("div", { class: "meta", text: "Edited " + ago(desc.at) + (desc.by ? " by " + desc.by : "") }));
+      body.replaceChildren.apply(body, nodes);
+      edit.classList.remove("hidden");
     }
 
-    if (d.on_pcs && d.on_pcs.length) {
-      nodes.push(el("div", { class: "dsec" }, [
-        el("h3", { text: "On these PCs" }),
-        el("ul", { class: "dlist" }, d.on_pcs.map(function (p) {
-          var state = !p.unknown_version && p.out_of_date ? "Out of date" : p.unknown_version ? "Version unknown" : "Up to date";
-          var line = el("div", null, [
-            el("strong", { text: p.name + (p.this_pc ? " (this PC)" : "") }),
-            el("span", { class: "tag", text: "v" + (p.version || "?") }),
-            el("span", { class: "tag " + (p.out_of_date ? "bad-text" : ""), text: state }),
-            p.online ? null : el("span", { class: "tag", text: "off" })
-          ]);
-          return el("li", null, [line]);
-        }))
-      ]));
+    function showEditor() {
+      var area = el("textarea", { rows: "6", maxlength: "4000", "aria-label": "Description" });
+      area.value = (ctx.desc && ctx.desc.text) || "";
+      var cancel = el("button", { type: "button", class: "ghost", text: "Cancel" });
+      var save = el("button", { type: "button", text: "Save" });
+      cancel.addEventListener("click", showText);
+      save.addEventListener("click", function () {
+        save.disabled = true;
+        save.textContent = "Saving…";
+        api("/api/pack-description", { pack_id: ctx.packId, text: area.value.trim() }).then(function (desc) {
+          if (ctx.seq !== packSeq) return;
+          ctx.desc = desc;
+          showText();
+        }, function (e) {
+          if (ctx.seq !== packSeq) return;
+          save.disabled = false;
+          save.textContent = "Save";
+          toast(e.message);
+        });
+      });
+      edit.classList.add("hidden");
+      body.replaceChildren(area, el("div", { class: "pform-actions" }, [cancel, save]));
+      area.focus();
     }
 
-    nodes.push(modsSection(d));
+    edit.addEventListener("click", showEditor);
+    showText();
+    return card;
+  }
 
-    dBody.replaceChildren.apply(dBody, nodes.filter(Boolean));
+  // changelogCard lists the versions, newest first. Without a changelog it falls back to the version list.
+  function changelogCard(entries, versions) {
+    var body;
+    if (entries.length) {
+      body = el("ol", { class: "pk-log" }, entries.map(logEntry));
+    } else if (versions.length) {
+      body = el("ul", { class: "dlist" }, versions.map(function (v) {
+        var who = [dateText(v.published_at), v.published_by ? "by " + v.published_by : "", v.files + (v.files === 1 ? " file" : " files")].filter(Boolean).join(" · ");
+        return el("li", null, [
+          el("div", null, [el("strong", { text: "v" + v.version }), el("span", { class: "meta", text: "  " + who })]),
+          v.note ? el("div", { class: "sub", text: v.note }) : null
+        ]);
+      }));
+    } else {
+      body = el("p", { class: "meta", text: "No versions yet." });
+    }
+    return el("section", { class: "pcard pk-changelog", "aria-labelledby": "pk-log-title" }, [
+      el("h3", { id: "pk-log-title", text: "Changelog" }),
+      body
+    ]);
+  }
+
+  function logEntry(e) {
+    var head = ["v" + e.version, shortDate(e.published_at), e.published_by ? "by " + e.published_by : ""].filter(Boolean).join(" · ");
+    var nodes = [el("div", { class: "pk-log-head" }, [el("strong", { text: head })])];
+    if (e.note) nodes.push(el("div", { class: "sub", text: e.note }));
+    if (e.initial) {
+      nodes.push(el("div", { class: "meta", text: "First version, " + plural(e.total_files || 0, "file") }));
+      return el("li", null, nodes);
+    }
+    var added = (e.added || []).map(function (a) { return [a.name, a.version].filter(Boolean).join(" "); });
+    var removed = (e.removed || []).map(function (a) { return [a.name, a.version].filter(Boolean).join(" "); });
+    var updated = (e.updated || []).map(function (u) { return u.name + " " + u.from + " → " + u.to; });
+    nodes.push(changeList("Added", added, "add"), changeList("Removed", removed, "rem"), changeList("Updated", updated, ""));
+    if (e.other_changed) nodes.push(el("div", { class: "meta", text: plural(e.other_changed, "config file") + " changed" }));
+    if (!added.length && !removed.length && !updated.length && !e.other_changed) nodes.push(el("div", { class: "meta", text: "No mod changes." }));
+    return el("li", null, nodes);
+  }
+
+  // changeList shows up to 8 items, and the rest behind a "Show more" toggle.
+  function changeList(title, items, cls) {
+    if (!items.length) return null;
+    var lis = items.map(function (t) { return el("li", { text: t }); });
+    var nodes = [el("h4", { class: cls, text: title + " (" + items.length + ")" }), el("ul", { class: "pk-changes" }, lis.slice(0, 8))];
+    if (lis.length > 8) {
+      nodes.push(el("details", { class: "pk-more" }, [
+        el("summary", { text: "Show " + (lis.length - 8) + " more" }),
+        el("ul", { class: "pk-changes" }, lis.slice(8))
+      ]));
+    }
+    return el("div", { class: "pk-change" }, nodes);
+  }
+
+  function plural(n, word) {
+    return n + " " + word + (n === 1 ? "" : "s");
+  }
+
+  // commentsCard lists the comments and has a composer. Only the list is rebuilt when comments change,
+  // so the composer keeps what was typed.
+  function commentsCard(ctx) {
+    var list = el("ul", { class: "pk-comments-list" });
+    var count = el("span", { class: "pk-count" });
+    var empty = el("p", { class: "meta", text: "No comments yet." });
+    ctx.list = list;
+    ctx.count = count;
+    ctx.empty = empty;
+
+    var area = el("textarea", { rows: "3", maxlength: "1000", "aria-label": "Your comment", placeholder: "Write a comment" });
+    var post = el("button", { type: "button", text: "Post comment" });
+    post.addEventListener("click", function () {
+      var text = area.value.trim();
+      if (!text) {
+        area.focus();
+        return;
+      }
+      post.disabled = true;
+      api("/api/pack-comment", { pack_id: ctx.packId, text: text }).then(function (c) {
+        if (ctx.seq !== packSeq) return;
+        ctx.comments.push(c);
+        if (area.value.trim() === text) area.value = "";
+        post.disabled = false;
+        paintComments(ctx);
+      }, function (e) {
+        if (ctx.seq !== packSeq) return;
+        post.disabled = false;
+        toast(e.message);
+      });
+    });
+
+    paintComments(ctx);
+    return el("section", { class: "pcard pk-comments", "aria-labelledby": "pk-comments-title" }, [
+      el("div", { class: "pcard-head" }, [el("h3", { id: "pk-comments-title", text: "Comments" }), count]),
+      list,
+      empty,
+      el("div", { class: "pcomposer" }, [area, el("div", { class: "pform-actions" }, [post])])
+    ]);
+  }
+
+  function paintComments(ctx) {
+    var items = ctx.comments.map(function (c) {
+      var kids = [
+        el("div", { class: "pk-chead" }, [el("strong", { text: c.author || "Someone" }), el("span", { class: "meta", text: ago(c.at) })]),
+        el("div", { class: "pk-ctext", text: c.text })
+      ];
+      // Only this PC's own comments can be deleted.
+      if (ctx.author && c.author === ctx.author) {
+        var del = el("button", { type: "button", class: "danger act pk-cdel", text: "Delete", "aria-label": "Delete this comment" });
+        del.addEventListener("click", function () { deleteComment(ctx, c); });
+        kids.push(del);
+      }
+      return el("li", { class: "pk-comment" }, kids);
+    });
+    ctx.list.replaceChildren.apply(ctx.list, items);
+    ctx.empty.classList.toggle("hidden", items.length > 0);
+    ctx.count.textContent = items.length ? String(items.length) : "";
+  }
+
+  function deleteComment(ctx, c) {
+    confirmDialog({ title: "Delete this comment?", body: "It is removed for everyone.", ok: "Delete", danger: true }).then(function (ok) {
+      if (!ok || ctx.seq !== packSeq) return;
+      api("/api/pack-comment-delete", { pack_id: ctx.packId, id: c.id }).then(function () {
+        if (ctx.seq !== packSeq) return;
+        ctx.comments = ctx.comments.filter(function (x) { return x.id !== c.id; });
+        paintComments(ctx);
+      }, function (e) {
+        if (ctx.seq === packSeq) toast(e.message);
+      });
+    });
   }
 
   // modsSection builds the mod list: a search box, and mods, resource packs and shader packs
@@ -1080,7 +1274,7 @@
     var note = null;
     if (d.mods_note) note = el("div", { class: "note-box", text: d.mods_note });
     if (d.mods_source === "none") note = el("div", { class: "note-box", text: d.mods_note || "No mod list yet." });
-    var sec = el("div", { class: "dsec" }, [el("h3", { text: headText }), note, search, groups]);
+    var sec = el("div", { class: "pcard pk-mods" }, [el("h3", { text: headText }), note, search, groups]);
 
     function itemsFor(entries, q) {
       return entries.filter(function (m) {
@@ -1120,40 +1314,28 @@
     return sec;
   }
 
-  // Keep Tab inside the drawer while it is open.
-  drawer.addEventListener("keydown", function (e) {
-    if (e.key !== "Tab") return;
-    var items = Array.prototype.slice.call(drawer.querySelectorAll("button, input, select, textarea, a[href], [tabindex]"))
-      .filter(function (n) { return !n.disabled && n.tabIndex !== -1 && n.offsetParent !== null; });
-    if (!items.length) return;
-    var first = items[0];
-    var last = items[items.length - 1];
-    if (e.shiftKey && (document.activeElement === first || document.activeElement === drawer)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  });
-
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {
-      if (openMenu) { closeMenu(); return; }
-      if (drawerOpen()) closeDetails();
+      if (openMenu) closeMenu();
       return;
     }
     if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
       var a = document.activeElement;
       var typing = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable);
-      if (!typing && !sheet.open && !confirmEl.open && !drawerOpen() && route.view === "packs") {
+      if (!typing && !sheet.open && !confirmEl.open && route.view === "packs") {
         e.preventDefault();
         $("q").focus();
       }
     }
   });
-  scrim.addEventListener("click", closeDetails);
-  $("d-close").addEventListener("click", closeDetails);
+
+  // Back goes back in history when the pack was opened from a list here; otherwise it goes to the Packs list.
+  $("pack-back").addEventListener("click", function (e) {
+    if (!packFromApp) return;
+    e.preventDefault();
+    packFromApp = false;
+    history.back();
+  });
 
   // ---- Page
 
@@ -1216,7 +1398,7 @@
 
   var ACT_FILTER_KEY = "packshare.activityFilter";
   var ACT_FILTERS = ["all", "packs", "server", "players"];
-  var ACT_PACK_KINDS = { published: true, unshared: true, synced: true };
+  var ACT_PACK_KINDS = { published: true, unshared: true, synced: true, described: true, commented: true };
   var ACT_PLAYER_KINDS = { joined: true, left: true };
   var actFilter = "all";
   var actSig = "";
@@ -2558,18 +2740,26 @@
     });
   }
 
-  // ---- Routing: #/packs and #/server/<sub>. The last route is remembered for the next open.
+  // ---- Routing: #/packs, #/pack?<query> for one pack, and #/server/<sub> for the server tabs. The last
+  // route is remembered for the next open, except the pack page.
 
   function parseRoute(hash) {
-    var parts = String(hash || "").replace(/^#/, "").split("/").filter(Boolean);
-    if (parts[0] === "server") {
-      return { view: "server", sub: SERVER_SUBS.indexOf(parts[1]) !== -1 ? parts[1] : "overview" };
+    var raw = String(hash || "").replace(/^#/, "");
+    var cut = raw.indexOf("?");
+    var parts = (cut === -1 ? raw : raw.slice(0, cut)).split("/").filter(Boolean);
+    var query = cut === -1 ? "" : raw.slice(cut);
+    if (parts[0] === "pack" && /^\?(pack_id|instance|pc_id)=/.test(query)) {
+      return { view: "pack", sub: "", query: query };
     }
-    if (parts[0] === "activity") return { view: "activity", sub: "" };
-    return { view: "packs", sub: "" };
+    if (parts[0] === "server") {
+      return { view: "server", sub: SERVER_SUBS.indexOf(parts[1]) !== -1 ? parts[1] : "overview", query: "" };
+    }
+    if (parts[0] === "activity") return { view: "activity", sub: "", query: "" };
+    return { view: "packs", sub: "", query: "" };
   }
 
   function routeHash(r) {
+    if (r.view === "pack") return "#/pack" + r.query;
     if (r.view === "server") return "#/server/" + r.sub;
     return r.view === "activity" ? "#/activity" : "#/packs";
   }
@@ -2592,13 +2782,15 @@
     var server = route.view === "server";
     var activity = route.view === "activity";
     var packs = route.view === "packs";
+    var pack = route.view === "pack";
     var host = primaryHost(lastState);
     $("view-packs").classList.toggle("hidden", !packs);
+    $("view-pack").classList.toggle("hidden", !pack);
     $("view-server").classList.toggle("hidden", !server);
     $("view-activity").classList.toggle("hidden", !activity);
     $("search-wrap").classList.toggle("hidden", !packs);
     $("check-now").classList.toggle("hidden", !packs);
-    markCurrent($("tab-packs"), packs);
+    markCurrent($("tab-packs"), packs || pack);
     markCurrent($("tab-server"), server);
     markCurrent($("tab-activity"), activity);
     Array.prototype.forEach.call(document.querySelectorAll("#sub-tabs a"), function (a) {
@@ -2644,15 +2836,20 @@
   function showRoute(hash) {
     var r = parseRoute(hash);
     var canon = routeHash(r);
-    var changed = route.view !== r.view || route.sub !== r.sub;
+    var changed = route.view !== r.view || route.sub !== r.sub || route.query !== r.query;
     route = r;
     if (window.location.hash !== canon) history.replaceState(null, "", canon);
-    writeRoute(canon);
+    // The pack page is not remembered as the last route, so a later open does not land on one pack.
+    if (r.view !== "pack") writeRoute(canon);
     applyView();
-    if (changed) {
-      needLoad = true;
-      maybeLoad();
+    if (!changed) return;
+    if (r.view === "pack") {
+      openPackPage(r.query);
+      return;
     }
+    packSeq++;  // leaving the pack page drops any response still on its way
+    needLoad = true;
+    maybeLoad();
   }
 
   function refresh() {

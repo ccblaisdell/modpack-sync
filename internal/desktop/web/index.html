@@ -253,6 +253,11 @@
       </div>
     </section>
   </div>
+
+  <div id="view-pack" class="hidden">
+    <p class="pack-nav"><a id="pack-back" href="#/packs">← Back</a></p>
+    <div id="pack-page"></div>
+  </div>
 </main>
 
 <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
@@ -279,14 +284,6 @@
   </form>
 </dialog>
 
-<div id="scrim" class="scrim hidden"></div>
-<aside id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="d-title" tabindex="-1">
-  <div class="dhead">
-    <h2 id="d-title">Pack details</h2>
-    <button type="button" class="dclose" id="d-close" aria-label="Close details">✕</button>
-  </div>
-  <div id="d-body"></div>
-</aside>
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script src="/static/app.js"></script>

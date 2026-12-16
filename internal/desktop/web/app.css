@@ -382,20 +382,54 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
 .sheet-error { color: var(--bad); font-size: 14px; }
 .sheet-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
 
-/* ---- Details drawer */
-.scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 20; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
-.drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 21;
-  width: min(560px, 100%); background: var(--card); color: var(--ink);
-  border-left: 1px solid var(--line-2); box-shadow: -18px 0 50px rgba(0, 0, 0, .45);
-  overflow-y: auto; padding: 16px 18px 48px;
-  animation: drawer-in .2s ease-out;
-}
-@keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-.drawer:focus { outline: none; }
-.dhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
-.dhead h2 { font-size: 13px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-.dclose { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); min-height: 32px; width: 32px; padding: 0; font-size: 15px; }
+/* ---- Pack page: one pack's details, description, changelog, comments and mods, at #/pack */
+.pack-page { max-width: 1040px; margin: 0 auto; }
+.pack-nav { margin: 0 0 12px; }
+.pack-nav a { color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none; padding: 4px 2px; border-radius: 6px; }
+.pack-nav a:hover { text-decoration: underline; }
+.pack-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pack-cols { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.pack-main, .pack-side { display: contents; }
+.pcard { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; min-width: 0; }
+.pcard h3 { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
+.pcard-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.pcard-head h3 { margin: 0; }
+.pcard .dlist { margin-top: 6px; }
+.pcard .dsec { margin-top: 12px; }
+.pcard .dsec > summary { font-size: 14px; }
+.pk-count { color: var(--muted); font-size: 13px; font-weight: 600; }
+.pk-desc .pdesc { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.pk-desc .pdesc.empty { color: var(--faint); }
+.pk-desc .meta { margin-top: 8px; }
+.pk-desc textarea { resize: vertical; min-height: 120px; }
+.pform-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.pk-log { list-style: none; margin: 0; padding: 0; }
+.pk-log > li { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.pk-log > li:first-child { padding-top: 0; }
+.pk-log > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.pk-log-head { overflow-wrap: anywhere; }
+.pk-log .sub { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; margin-top: 2px; }
+.pk-change { margin-top: 6px; }
+.pk-change h4 { font-size: 12px; font-weight: 650; color: var(--muted); margin: 0 0 2px; }
+.pk-change h4.add { color: var(--good); }
+.pk-change h4.rem { color: var(--bad); }
+.pk-changes { margin: 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }
+.pk-more { margin-top: 3px; }
+.pk-more summary { font-size: 12px; color: var(--accent); cursor: pointer; }
+.pk-comments-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.pk-comment { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.pk-comment:last-child { border-bottom: 0; }
+.pk-chead { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.pk-ctext { white-space: pre-wrap; overflow-wrap: anywhere; }
+button.act.pk-cdel { margin-top: 2px; }
+.pcomposer { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.pcomposer textarea { resize: vertical; }
+.pk-desc { order: 1; }
+.facts.pk-facts { order: 2; margin: 0; }
+.pk-changelog { order: 3; }
+.pk-pcs { order: 4; }
+.pk-mods { order: 5; }
+.pk-comments { order: 6; }
 .hero { display: flex; gap: 16px; align-items: center; margin: 8px 0 4px; }
 .hero .cover { width: 112px; height: 112px; border-radius: 22px; flex: none; }
 .hero .cover .init { font-size: 34px; }
@@ -419,6 +453,11 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
 .note-box { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--wait-bg); color: var(--ink); font-size: 14px; }
 .note-box.bad { background: var(--bad-bg); color: var(--bad); }
 .loading { color: var(--muted); padding: 24px 0; }
+@media (min-width: 900px) {
+  .pack-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
+  .pack-cols.solo { grid-template-columns: minmax(0, 1fr); }
+  .pack-main, .pack-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+}
 
 /* ---- Activity tab: one log across packs and the server */
 .act-filter {
@@ -442,6 +481,8 @@ dialog.sheet[open] { animation: sheet-in .18s ease-out; }
 .act-item + .act-item { border-top: 1px solid var(--line); }
 .act-dot { width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; flex: none; background: currentColor; color: var(--muted); }
 .act-dot.k-published, .act-dot.k-unshared, .act-dot.k-synced { color: var(--accent); }
+.act-dot.k-described { color: var(--todo); }
+.act-dot.k-commented { color: var(--busy); }
 .act-dot.k-action { color: var(--busy); }
 .act-dot.k-server-pack, .act-dot.k-server-state, .act-dot.k-update, .act-dot.k-restart { color: var(--good); }
 .act-dot.k-rollback, .act-dot.k-disk-low { color: var(--wait); }
@@ -477,7 +518,7 @@ button.act-toggle { min-height: 26px; padding: 3px 10px; font-size: 12px; }
   .search { order: 3; flex-basis: 100%; max-width: none; margin-left: 0; }
   .brand { font-size: 17px; }
   .sec-head { margin-top: 26px; }
-  .drawer { left: 0; width: 100%; border-left: 0; padding: 14px 16px 48px; }
+  .pcard { padding: 12px 13px; }
   .hero .cover { width: 92px; height: 92px; border-radius: 18px; }
   .hero-name { font-size: 19px; }
   .sheet-fields.two { grid-template-columns: 1fr; }
