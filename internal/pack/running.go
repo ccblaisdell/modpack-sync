@@ -14,7 +14,9 @@ import (
 var processLines = func(windowsFilter string) ([]string, error) {
 	if runtime.GOOS == "windows" {
 		script := fmt.Sprintf(`Get-CimInstance Win32_Process -Filter %q | ForEach-Object { $_.Name + " " + $_.CommandLine }`, windowsFilter)
-		out, err := exec.Command("powershell", "-NoProfile", "-Command", script).Output()
+		cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
+		hideWindow(cmd)
+		out, err := cmd.Output()
 		if err != nil {
 			return nil, fmt.Errorf("listing processes: %w", err)
 		}
