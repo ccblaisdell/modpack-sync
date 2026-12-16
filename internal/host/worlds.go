@@ -211,6 +211,35 @@ func (h *Host) ImportWorld(name, zipPath string, overwrite bool) error {
 	return os.Rename(stage, dst)
 }
 
+// DeleteWorld removes a saved world of the running pack. The world is backed up
+// first, as a before-swap backup, so the deletion can be undone by restoring it.
+// If the backup fails, nothing is deleted. The running world cannot be deleted.
+func (h *Host) DeleteWorld(name string) error {
+	if err := ValidWorldName(name); err != nil {
+		return err
+	}
+	s, err := LoadState(h.stateFile())
+	if err != nil {
+		return err
+	}
+	if s.PackID == "" {
+		return ErrNoPack
+	}
+	if activeLevel(s) == name {
+		return ErrWorldActive
+	}
+	saved := filepath.Join(h.packWorlds(s.PackID), name)
+	if _, err := os.Stat(filepath.Join(saved, "level.dat")); err != nil {
+		return ErrNoWorld
+	}
+	if err := h.backupWorld(saved, s.PackID, kindBeforeSwap, name); err != nil {
+		return fmt.Errorf("back up %s before deleting it: %w", name, err)
+	}
+	// Best effort: a failed prune only leaves extra backups, and the delete goes ahead.
+	_ = h.pruneBackups(s.PackID)
+	return os.RemoveAll(saved)
+}
+
 // DownloadWorld writes a saved world of the running pack as a zip. The zip has
 // the world folder at its root, under the world's name. When name is the running
 // world, its live files are saved first so the zip is current.

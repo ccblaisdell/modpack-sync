@@ -59,6 +59,7 @@ type Agent struct {
 //	GET  /api/worlds                  saved worlds of the running pack (open)
 //	PUT  /api/worlds/{name}           upload a world zip; ?overwrite=1 replaces (token)
 //	POST /api/worlds/{name}/activate  switch to a saved world (token)
+//	DELETE /api/worlds/{name}         back up and delete a saved world (token)
 //	GET  /api/worlds/new-options      choices for the New world form (open)
 //	POST /api/worlds {NewWorldSpec}   create a new world and switch to it (token)
 //	GET  /api/worlds/{name}/download  zip of a saved world (open)
@@ -95,6 +96,7 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("GET /api/worlds", a.handleWorlds)
 	mux.HandleFunc("PUT /api/worlds/{name}", a.write(a.handleUpload))
 	mux.HandleFunc("POST /api/worlds/{name}/activate", a.write(a.handleActivate))
+	mux.HandleFunc("DELETE /api/worlds/{name}", a.write(a.handleWorldDelete))
 	mux.HandleFunc("GET /api/worlds/new-options", a.handleNewWorldOptions)
 	mux.HandleFunc("POST /api/worlds", a.write(a.handleNewWorld))
 	mux.HandleFunc("GET /api/worlds/{name}/download", a.handleDownload)
@@ -361,6 +363,41 @@ func (a *Agent) handleActivate(w http.ResponseWriter, r *http.Request) {
 	a.start("activate "+name, requestActor(r), fixed("switched the server to world "+name, func(ctx context.Context) error {
 		return a.Host.Activate(ctx, name)
 	}), w)
+}
+
+// handleWorldDelete deletes a saved world. Like handleUpload, it runs in the request
+// under the operation slot, so the answer says whether the delete happened.
+func (a *Agent) handleWorldDelete(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := ValidWorldName(name); err != nil {
+		writeHostError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	op := "delete " + name
+	if !a.claim(op) {
+		a.mu.Lock()
+		busy := a.busy
+		a.mu.Unlock()
+		writeHostError(w, http.StatusConflict, "busy: "+busy)
+		return
+	}
+	err := a.Host.DeleteWorld(name)
+	a.recordAction(requestActor(r), "deleted world "+name, err)
+	a.finish(op, err)
+	if err != nil {
+		status := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, ErrNoWorld):
+			status = http.StatusNotFound
+		case errors.Is(err, ErrWorldActive):
+			status = http.StatusConflict
+		case errors.Is(err, ErrNoPack):
+			status = http.StatusUnprocessableEntity
+		}
+		writeHostError(w, status, err.Error())
+		return
+	}
+	writeHostJSON(w, http.StatusOK, map[string]string{"deleted": name})
 }
 
 // handleNewWorldOptions lists what the New world form offers. It changes nothing.

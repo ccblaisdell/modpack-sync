@@ -155,6 +155,7 @@ h3.sub { font-size: 15px; font-weight: 650; display: flex; align-items: center; 
 .host-worlds { width: 100%; min-width: 0; }
 .host-world { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; }
 .host-world-name { font-weight: 600; }
+.host-world-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .host-gauges { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .gauge.warn { color: var(--wait); }
 .gauge.bad { color: var(--bad); font-weight: 600; }

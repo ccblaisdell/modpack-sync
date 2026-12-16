@@ -88,6 +88,7 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("POST /api/host/action", h.guard(h.hostAction))
 	h.mux.HandleFunc("GET /api/host/worlds", h.hostWorlds)
 	h.mux.HandleFunc("POST /api/host/activate", h.guard(h.hostActivate))
+	h.mux.HandleFunc("POST /api/host/delete-world", h.guard(h.hostDeleteWorld))
 	h.mux.HandleFunc("POST /api/host/upload", h.guard(h.hostUpload))
 	h.mux.HandleFunc("GET /api/local-worlds", h.localWorlds)
 	h.mux.HandleFunc("POST /api/host/command", h.guard(h.hostCommand))
@@ -262,6 +263,21 @@ func (h *uiHandler) hostActivate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) hostDeleteWorld(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostID string `json:"host_id"`
+		World  string `json:"world"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.HostDeleteWorld(r.Context(), req.HostID, req.World); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (h *uiHandler) hostNewWorldOptions(w http.ResponseWriter, r *http.Request) {

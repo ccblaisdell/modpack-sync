@@ -84,6 +84,7 @@ type NewWorldSpec struct {
 	MaxWorldSize       int               `json:"max_world_size"`
 	GameRules          map[string]string `json:"game_rules"`
 	Datapacks          []string          `json:"datapacks"`
+	BonusChest         bool              `json:"bonus_chest"`
 }
 
 // GameRuleSpec is a game rule the New world form can set. Key is the camelCase
@@ -336,9 +337,22 @@ func (h *Host) CreateWorld(ctx context.Context, spec NewWorldSpec) (string, erro
 	if err := h.restoreGeneration(prev); err != nil {
 		errs = append(errs, fmt.Errorf("the settings for later worlds could not be restored: %w", err))
 	}
+	// The chest is placed whether or not a rule failed. A failure does not fail the world.
+	var chest string
+	if spec.BonusChest {
+		x, z, err := h.placeBonusChest(ctx, spec.Name)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("the bonus chest could not be placed: %w", err))
+		} else {
+			chest = fmt.Sprintf("bonus chest at %d %d", x, z)
+		}
+	}
 	text := created
 	if seed, ok := h.worldSeed(ctx); ok {
 		text += " (seed " + seed + ")"
+	}
+	if chest != "" {
+		text += ", " + chest
 	}
 	if len(failed) > 0 {
 		errs = append(errs, fmt.Errorf("these game rules were not set: %s", strings.Join(failed, ", ")))
@@ -623,6 +637,67 @@ func (h *Host) rconRetry(ctx context.Context, command string) (string, error) {
 // gameRuleUnknown reports whether the server's reply says it does not know the rule name.
 func gameRuleUnknown(reply string) bool {
 	for _, m := range gameRuleMissing {
+		if strings.Contains(reply, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// bonusChestRetries is how many more times the chest command is tried when the
+// chunk is not ready yet.
+const bonusChestRetries = 5
+
+// bonusChestNotReady lists replies that mean the command ran too early, so it is worth another try.
+var bonusChestNotReady = []string{"not loaded", "Unknown or incomplete", "<--[HERE]"}
+
+// placeBonusChest puts the spawn bonus chest that a vanilla world gets at its spawn,
+// in the running world. Vanilla servers have no setting for it. It returns the spawn
+// position used. The server must be healthy.
+func (h *Host) placeBonusChest(ctx context.Context, world string) (int, int, error) {
+	// Flushing writes the spawn into level.dat. A failed flush is ignored: the file is read either way.
+	h.rconRetry(ctx, "save-all flush")
+	x, z, err := readSpawn(filepath.Join(h.liveWorld(world), "level.dat"))
+	if err != nil {
+		return 0, 0, err
+	}
+	// forceload keeps the spawn chunk loaded while the chest is placed. It is
+	// removed even if the placement failed, so the chunk is not kept loaded.
+	if _, err := h.rconCall(ctx, fmt.Sprintf("forceload add %d %d", x, z)); err != nil {
+		return x, z, err
+	}
+	placeErr := h.setBonusChest(ctx, x, z)
+	_, removeErr := h.rconCall(ctx, fmt.Sprintf("forceload remove %d %d", x, z))
+	if removeErr != nil {
+		removeErr = fmt.Errorf("the spawn chunk could not be released: %w", removeErr)
+	}
+	return x, z, errors.Join(placeErr, removeErr)
+}
+
+// setBonusChest runs the setblock command for the chest at x, z. It tries again while the chunk is not ready.
+func (h *Host) setBonusChest(ctx context.Context, x, z int) error {
+	cmd := fmt.Sprintf(`execute in minecraft:overworld positioned %d 0 %d positioned over world_surface run setblock ~ ~ ~ minecraft:chest{LootTable:"minecraft:chests/spawn_bonus_chest"}`, x, z)
+	for retries := 0; ; retries++ {
+		reply, err := h.rconCall(ctx, cmd)
+		if err != nil {
+			return err
+		}
+		if !bonusChestNotReadyReply(reply) {
+			return nil
+		}
+		if retries == bonusChestRetries {
+			return fmt.Errorf("the server said: %s", strings.TrimSpace(reply))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(rconRetryWait):
+		}
+	}
+}
+
+func bonusChestNotReadyReply(reply string) bool {
+	for _, m := range bonusChestNotReady {
 		if strings.Contains(reply, m) {
 			return true
 		}
