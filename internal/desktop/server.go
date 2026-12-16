@@ -106,6 +106,8 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("GET /api/host/schedule", h.hostScheduleGet)
 	h.mux.HandleFunc("POST /api/host/schedule", h.guard(h.hostScheduleSet))
 	h.mux.HandleFunc("POST /api/host/follow", h.guard(h.hostFollowSet))
+	h.mux.HandleFunc("GET /api/host/new-world-options", h.hostNewWorldOptions)
+	h.mux.HandleFunc("POST /api/host/new-world", h.guard(h.hostNewWorld))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.hosts[r.Host] {
 			http.Error(w, "unknown host", http.StatusForbidden)
@@ -256,6 +258,30 @@ func (h *uiHandler) hostActivate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.HostActivate(r.Context(), req.HostID, req.World); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+func (h *uiHandler) hostNewWorldOptions(w http.ResponseWriter, r *http.Request) {
+	raw, err := h.svc.HostNewWorldOptions(r.Context(), r.URL.Query().Get("host_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, raw)
+}
+
+func (h *uiHandler) hostNewWorld(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		HostID string          `json:"host_id"`
+		Spec   json.RawMessage `json:"spec"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.HostCreateWorld(r.Context(), req.HostID, req.Spec); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

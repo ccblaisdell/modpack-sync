@@ -159,6 +159,13 @@
 
       <div class="pane" data-pane="worlds">
         <div id="host-worlds"></div>
+        <details class="new-world hidden" id="new-world">
+          <summary>Create a new world</summary>
+          <p class="lead">Makes a new world on the server and switches to it. The running world is saved first.</p>
+          <div class="host-busy hidden" id="nw-status"></div>
+          <div class="settings-grid" id="nw-fields"></div>
+          <div class="host-cmd"><button type="button" id="nw-create" disabled>Create world and switch to it</button></div>
+        </details>
         <div class="host-upload hidden" id="host-upload">
           <h3 class="sub">Upload a world from this PC</h3>
           <label>Pack on this PC <select id="up-instance"></select></label>

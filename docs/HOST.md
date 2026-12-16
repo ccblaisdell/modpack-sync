@@ -115,6 +115,8 @@ All routes are on port 8766. "Open" means no token is needed on the LAN. "Token"
 | `POST /api/sync {pack_id, version}` | token | Run a pack (0 means latest). Restarts the server. |
 | `POST /api/start`, `/api/stop`, `/api/restart` | token | Container control. Stop saves the running world. |
 | `GET /api/worlds`, `PUT /api/worlds/{name}[?overwrite=1]`, `POST /api/worlds/{name}/activate`, `GET /api/worlds/{name}/download` | open / token | List, upload a zip, switch, download |
+| `GET /api/worlds/new-options` | open | Choices for the New world form: world types, game rules, current difficulty and game mode |
+| `POST /api/worlds {NewWorldSpec}` | token | Save the running world and start a new one, in the background. 409 if the name is taken, 422 if no pack is running |
 | `GET /api/backups`, `POST /api/backups/now`, `POST /api/backups/{name}/restore` | open / token | Backups; restore makes a new saved world |
 | `GET /api/players`, `POST /api/command {command}`, `GET /api/console?lines=&q=` | open / token / token | Online players, console commands over RCON, log lines (optionally filtered) |
 | `GET /api/access`, `POST /api/access {action, name}` | open / token | Whitelist, operators, bans |

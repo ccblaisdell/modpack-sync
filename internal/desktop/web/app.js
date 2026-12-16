@@ -2145,6 +2145,233 @@
     });
   });
 
+  // ---- New world: a fresh world made on the server, which then switches to it.
+  // The form is built from the host's options, so game rules are not listed here.
+
+  var NW_DIFFICULTIES = ["peaceful", "easy", "normal", "hard"];
+  var NW_MODES = ["survival", "creative", "adventure", "spectator"];
+  var NW_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,39}$/;
+  var NW_OTHER = "__other";
+
+  var newWorldCache = {};   // host_id -> {loading} or {data} or {error}
+  var nwHostId = "";        // the host the form is for
+  var nwForm = null;        // controls, built from the options
+  var creatingWorld = false;
+
+  function setNewWorldStatus(text, bad) {
+    var s = $("nw-status");
+    s.textContent = text || "";
+    s.className = bad ? "host-error" : "host-busy";
+    s.classList.toggle("hidden", !text);
+  }
+
+  // loadNewWorldOptions fetches the host's choices once; an error is retried on the next open.
+  function loadNewWorldOptions(hostId) {
+    var c = newWorldCache[hostId];
+    if (c && (c.loading || c.data)) return;
+    newWorldCache[hostId] = { loading: true };
+    buildNewWorldForm();
+    api("/api/host/new-world-options?host_id=" + encodeURIComponent(hostId)).then(function (d) {
+      newWorldCache[hostId] = { data: d };
+    }, function (e) {
+      newWorldCache[hostId] = { error: e.message };
+    }).then(buildNewWorldForm);
+  }
+
+  // ruleRow is one game rule: a 3-way select for true/false rules, a number for int rules.
+  function ruleRow(r) {
+    var control;
+    if (r.kind === "bool") {
+      var on = r.default === true || r.default === "true";
+      control = el("select", { "data-rule": r.key });
+      control.appendChild(el("option", { value: "", text: "Default (" + (on ? "on" : "off") + ")" }));
+      control.appendChild(el("option", { value: "true", text: "On" }));
+      control.appendChild(el("option", { value: "false", text: "Off" }));
+    } else {
+      var props = { type: "number", "data-rule": r.key, placeholder: String(r.default) };
+      if (typeof r.min === "number") props.min = String(r.min);
+      if (typeof r.max === "number") props.max = String(r.max);
+      control = el("input", props);
+    }
+    return { rule: r, control: control, row: el("label", null, [el("span", { text: r.label }), control]) };
+  }
+
+  // buildNewWorldForm draws the form for nwHostId from its cached options.
+  function buildNewWorldForm() {
+    var box = $("nw-fields");
+    box.textContent = "";
+    nwForm = null;
+    $("nw-create").disabled = true;
+    var c = nwHostId ? newWorldCache[nwHostId] : null;
+    if (!c) { setNewWorldStatus("", false); return; }
+    if (c.loading) { setNewWorldStatus("Loading the options…", false); return; }
+    if (c.error) { setNewWorldStatus("Cannot load the options: " + c.error, true); return; }
+    setNewWorldStatus("", false);
+    var o = c.data, f = {};
+
+    f.name = el("input", { type: "text", maxlength: "40", autocomplete: "off" });
+    box.appendChild(el("label", { class: "nw-wide" }, [el("span", { text: "World name" }), f.name]));
+
+    f.seed = el("input", { type: "text", maxlength: "100", autocomplete: "off", placeholder: "Leave blank for a random seed" });
+    box.appendChild(el("label", null, [el("span", { text: "Seed" }), f.seed, el("span", { class: "nw-help", text: "Use the same seed to get the same terrain again." })]));
+
+    f.type = el("select");
+    var types = o.level_types || [];
+    types.forEach(function (t) { f.type.appendChild(el("option", { value: t.id, text: t.label })); });
+    f.type.appendChild(el("option", { value: NW_OTHER, text: "Other…" }));
+    var hasNormal = types.some(function (t) { return t.id === "minecraft:normal"; });
+    f.type.value = hasNormal ? "minecraft:normal" : (types[0] ? types[0].id : NW_OTHER);
+    box.appendChild(el("label", null, [el("span", { text: "World type" }), f.type]));
+
+    f.typeOther = el("input", { type: "text", maxlength: "200", autocomplete: "off", placeholder: "for example mymod:world_type" });
+    f.typeLabel = el("label", null, [el("span", { text: "Custom world type ID" }), f.typeOther, el("span", { class: "nw-help", text: "The ID of a world type from a mod or data pack." })]);
+    box.appendChild(f.typeLabel);
+
+    f.gen = el("textarea", { rows: "3", maxlength: "4000", autocomplete: "off" });
+    f.genLabel = el("label", { class: "nw-wide" }, [el("span", { text: "Superflat / generator settings" }), f.gen, el("span", { class: "nw-help", text: "Optional preset JSON" })]);
+    box.appendChild(f.genLabel);
+
+    f.structures = el("input", { type: "checkbox" });
+    f.structures.checked = true;
+    box.appendChild(el("label", { class: "check" }, [f.structures, el("span", { text: "Generate structures" })]));
+    f.hardcore = el("input", { type: "checkbox" });
+    box.appendChild(el("label", { class: "check" }, [f.hardcore, el("span", { text: "Hardcore" })]));
+
+    f.difficulty = el("select");
+    NW_DIFFICULTIES.forEach(function (d) { f.difficulty.appendChild(el("option", { value: d, text: d })); });
+    f.difficulty.value = o.difficulty || "normal";
+    box.appendChild(el("label", null, [el("span", { text: "Difficulty" }), f.difficulty]));
+
+    f.gamemode = el("select");
+    NW_MODES.forEach(function (m) { f.gamemode.appendChild(el("option", { value: m, text: m })); });
+    f.gamemode.value = o.gamemode || "survival";
+    box.appendChild(el("label", null, [el("span", { text: "Default game mode" }), f.gamemode]));
+    box.appendChild(el("p", { class: "nw-help nw-wide", text: "These two are server settings and stay as set after the world is made." }));
+
+    f.size = el("input", { type: "number", min: "1", max: "29999984", placeholder: "Blank leaves it as it is" });
+    box.appendChild(el("label", null, [el("span", { text: "Max world size (blocks)" }), f.size, el("span", { class: "nw-help", text: "Radius from spawn, from 1 to 29999984." })]));
+
+    // Game rules: keepInventory first, the rest under "More game rules".
+    var rules = o.game_rules || [];
+    var common = rules.filter(function (r) { return r.key === "keepInventory"; });
+    var others = rules.filter(function (r) { return r.key !== "keepInventory"; });
+    var group = el("div", { class: "nw-wide" });
+    var ruleControls = [];
+    if (common.length) {
+      group.appendChild(el("h3", { class: "sub", text: "Common rules" }));
+      var top = el("div", { class: "settings-grid" });
+      common.forEach(function (r) { var x = ruleRow(r); ruleControls.push(x); top.appendChild(x.row); });
+      group.appendChild(top);
+    }
+    if (others.length) {
+      var more = el("details", { class: "nw-more" }, [el("summary", { text: "More game rules" })]);
+      var grid = el("div", { class: "settings-grid" });
+      others.forEach(function (r) { var x = ruleRow(r); ruleControls.push(x); grid.appendChild(x.row); });
+      more.appendChild(grid);
+      group.appendChild(more);
+    }
+    if (common.length || others.length) box.appendChild(group);
+
+    var maxPacks = o.max_datapacks || 10;
+    f.packs = el("textarea", { rows: "3", autocomplete: "off", placeholder: "https://…/pack.zip" });
+    box.appendChild(el("label", { class: "nw-wide" }, [el("span", { text: "Data packs" }), f.packs, el("span", { class: "nw-help", text: "Direct download links to data pack zips, for example from Modrinth." })]));
+
+    f.type.addEventListener("change", syncWorldType);
+    syncWorldType();
+    nwForm = { f: f, rules: ruleControls, maxPacks: maxPacks };
+    $("nw-create").disabled = creatingWorld || !nwHostOk();
+
+    function syncWorldType() {
+      var other = f.type.value === NW_OTHER;
+      f.typeLabel.classList.toggle("hidden", !other);
+      f.genLabel.classList.toggle("hidden", !(other || f.type.value === "minecraft:flat"));
+    }
+  }
+
+  // nwHostOk is true when the form's host is online and not busy.
+  function nwHostOk() {
+    var h = (lastState && lastState.hosts || []).filter(function (x) { return x.host_id === nwHostId; })[0];
+    return !!h && h.online && !h.busy;
+  }
+
+  // readNewWorld checks the form and returns the spec for the host, or null after a toast.
+  function readNewWorld() {
+    var f = nwForm.f, name = f.name.value.trim();
+    if (!name) { toast("Give the world a name."); return null; }
+    if (!NW_NAME_RE.test(name)) { toast("World names are 1 to 40 letters, digits, spaces, _, . or -, and start with a letter or digit."); return null; }
+    var type = f.type.value === NW_OTHER ? f.typeOther.value.trim() : f.type.value;
+    if (!type) { toast("Enter the ID of the world type."); return null; }
+    var maxSize = 0;
+    var size = f.size.value.trim();
+    if (size !== "") {
+      maxSize = Number(size);
+      if (!Number.isInteger(maxSize) || maxSize < 1 || maxSize > 29999984) { toast("Max world size must be a whole number from 1 to 29999984."); return null; }
+    }
+    var game = {};
+    for (var i = 0; i < nwForm.rules.length; i++) {
+      var r = nwForm.rules[i].rule, v = nwForm.rules[i].control.value.trim();
+      if (v === "") continue;
+      if (r.kind === "bool") { game[r.key] = v; continue; }
+      var n = Number(v);
+      if (!Number.isInteger(n) || (typeof r.min === "number" && n < r.min) || (typeof r.max === "number" && n > r.max)) {
+        toast(r.label + " must be a whole number" + (typeof r.min === "number" && typeof r.max === "number" ? " from " + r.min + " to " + r.max : "") + ".");
+        return null;
+      }
+      game[r.key] = String(n);
+    }
+    var packs = f.packs.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+    if (packs.length > nwForm.maxPacks) { toast("Up to " + nwForm.maxPacks + " data packs."); return null; }
+    for (var j = 0; j < packs.length; j++) {
+      if (!/^https:\/\/\S+$/.test(packs[j])) { toast("Data pack links must start with https://"); return null; }
+    }
+    var flat = f.type.value === NW_OTHER || f.type.value === "minecraft:flat";
+    return {
+      name: name,
+      seed: f.seed.value.trim(),
+      level_type: type,
+      generator_settings: flat ? f.gen.value.trim() : "",
+      generate_structures: f.structures.checked,
+      hardcore: f.hardcore.checked,
+      difficulty: f.difficulty.value,
+      gamemode: f.gamemode.value,
+      max_world_size: maxSize,
+      game_rules: game,
+      datapacks: packs
+    };
+  }
+
+  function resetNewWorld() {
+    $("new-world").open = false;
+    buildNewWorldForm();
+  }
+
+  $("new-world").addEventListener("toggle", function () {
+    if (!this.open || !nwHostId) return;
+    var c = newWorldCache[nwHostId];
+    if (!c || c.error) loadNewWorldOptions(nwHostId);
+  });
+
+  $("nw-create").addEventListener("click", function () {
+    var hostId = nwHostId;
+    if (!nwForm || !hostId || creatingWorld) return;
+    var spec = readNewWorld();
+    if (!spec) return;
+    confirmWithPlayers(hostId, "Create the world " + spec.name + " and switch the server to it? The server restarts. The running world is saved first.", { ok: "Create" }).then(function (ok) {
+      if (!ok) return;
+      creatingWorld = true;
+      $("nw-create").disabled = true;
+      api("/api/host/new-world", { host_id: hostId, spec: spec }).then(function () {
+        toast("Creating the world… the server restarts and this can take a few minutes.");
+        resetNewWorld();
+        setTimeout(function () { loadWorlds(hostId); }, 4000);
+        setTimeout(function () { loadWorlds(hostId); }, 60000);
+      }).catch(function (e) { toast(e.message); }).then(function () {
+        creatingWorld = false;
+        $("nw-create").disabled = !nwForm || !nwHostOk();
+      });
+    });
+  });
+
   // newerPack returns the published version of the server's pack when it is ahead of the server.
   function newerPack(h) {
     if (!h.pack_id || !lastState) return null;
@@ -2256,6 +2483,13 @@
     renderAccess(state);
     var up = canAct && !!host;
     $("host-upload").classList.toggle("hidden", !up);
+    var nw = canAct && !!host;
+    $("new-world").classList.toggle("hidden", !nw);
+    if (nw && nwHostId !== host.host_id) {
+      nwHostId = host.host_id;
+      buildNewWorldForm();
+    }
+    if (nw && nwForm) $("nw-create").disabled = creatingWorld || !nwHostOk();
     if (up) {
       fillUploadInstances(state);
       $("up-btn").disabled = uploading || !$("up-world").value;
