@@ -2239,7 +2239,19 @@
 
     f.difficulty = el("select");
     NW_DIFFICULTIES.forEach(function (d) { f.difficulty.appendChild(el("option", { value: d, text: d })); });
-    f.difficulty.value = o.difficulty || "normal";
+    f.difficulty.value = "normal";
+    // Hardcore locks difficulty to hard; unchecking gives back the choice that was there before.
+    var difficultyBeforeHardcore = "normal";
+    f.hardcore.addEventListener("change", function () {
+      if (f.hardcore.checked) {
+        difficultyBeforeHardcore = f.difficulty.value;
+        f.difficulty.value = "hard";
+        f.difficulty.disabled = true;
+      } else {
+        f.difficulty.disabled = false;
+        f.difficulty.value = difficultyBeforeHardcore;
+      }
+    });
     box.appendChild(el("label", null, [el("span", { text: "Difficulty" }), f.difficulty]));
 
     f.gamemode = el("select");
@@ -2332,7 +2344,7 @@
       generator_settings: flat ? f.gen.value.trim() : "",
       generate_structures: f.structures.checked,
       hardcore: f.hardcore.checked,
-      difficulty: f.difficulty.value,
+      difficulty: f.hardcore.checked ? "hard" : f.difficulty.value,
       gamemode: f.gamemode.value,
       max_world_size: maxSize,
       game_rules: game,
