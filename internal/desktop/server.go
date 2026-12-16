@@ -3,6 +3,7 @@ package desktop
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"github.com/ccblaisdell/modpack-sync/internal/icon"
 	"io/fs"
 	"net/http"
@@ -109,6 +110,10 @@ func Handler(svc *Service, hosts ...string) http.Handler {
 	h.mux.HandleFunc("POST /api/host/follow", h.guard(h.hostFollowSet))
 	h.mux.HandleFunc("GET /api/host/new-world-options", h.hostNewWorldOptions)
 	h.mux.HandleFunc("POST /api/host/new-world", h.guard(h.hostNewWorld))
+	h.mux.HandleFunc("GET /api/pack-page", h.packPage)
+	h.mux.HandleFunc("POST /api/pack-description", h.guard(h.packDescription))
+	h.mux.HandleFunc("POST /api/pack-comment", h.guard(h.packComment))
+	h.mux.HandleFunc("POST /api/pack-comment-delete", h.guard(h.packCommentDelete))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.hosts[r.Host] {
 			http.Error(w, "unknown host", http.StatusForbidden)
@@ -566,6 +571,74 @@ func (h *uiHandler) requestPublish(w http.ResponseWriter, r *http.Request) {
 func (h *uiHandler) syncNow(w http.ResponseWriter, r *http.Request) {
 	h.svc.SyncNow()
 	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+// packPage loads a shared pack's description, comments and changelog for the pack page.
+func (h *uiHandler) packPage(w http.ResponseWriter, r *http.Request) {
+	page, err := h.svc.PackPage(r.Context(), r.URL.Query().Get("pack_id"))
+	if err != nil {
+		writePackError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+func (h *uiHandler) packDescription(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PackID string `json:"pack_id"`
+		Text   string `json:"text"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	d, err := h.svc.SetPackDescription(r.Context(), req.PackID, req.Text)
+	if err != nil {
+		writePackError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (h *uiHandler) packComment(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PackID string `json:"pack_id"`
+		Text   string `json:"text"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	c, err := h.svc.AddPackComment(r.Context(), req.PackID, req.Text)
+	if err != nil {
+		writePackError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, c)
+}
+
+func (h *uiHandler) packCommentDelete(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PackID string `json:"pack_id"`
+		ID     int64  `json:"id"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if err := h.svc.DeletePackComment(r.Context(), req.PackID, req.ID); err != nil {
+		writePackError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// writePackError answers a pack page error: 400 for a bad request, 502 when the
+// Pack Share server could not do what was asked.
+func writePackError(w http.ResponseWriter, err error) {
+	var in *inputError
+	if errors.As(err, &in) {
+		writeError(w, http.StatusBadRequest, in.msg)
+		return
+	}
+	writeError(w, http.StatusBadGateway, err.Error())
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
